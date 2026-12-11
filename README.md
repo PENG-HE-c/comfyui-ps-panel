@@ -60,8 +60,36 @@
 
 ## 安装
 
-1. 克隆或下载本仓库，得到 `comfyui-ps-panel` 文件夹。
-2. 启用 CEP 开发模式（未签名扩展必需）：
+### 一键安装（Windows，推荐）
+
+下载或克隆本仓库后，双击 `install.bat`，或在仓库目录执行：
+
+```powershell
+.\install.ps1
+```
+
+脚本依次完成：写入 CEP 调试模式（`HKCU\Software\Adobe\CSXS.6 ~ 14`，无需管理员）→ 备份已安装的旧版本到 `%APPDATA%\comfyui-ps-panel\backup\` → 复制面板到 `%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel`（排除 `.git`）→ 校验关键文件。完成后**完全退出并重启 Photoshop**。
+
+| 命令 | 作用 |
+|------|------|
+| `.\install.ps1` | 安装 / 升级到最新代码 |
+| `.\install.ps1 -DryRun` | 只打印计划，不写入任何东西 |
+| `.\install.ps1 -Uninstall` | 卸载面板，保留主题 / 头像 / 设置 |
+| `.\install.ps1 -Uninstall -PurgeUserData` | 卸载并清空用户数据 |
+| `.\install.ps1 -ExtensionsDir "D:\CEP\extensions"` | 装到指定扩展目录 |
+| `.\install.ps1 -NoBackup` | 覆盖安装时不备份旧版本 |
+
+macOS（脚本同样适用，`defaults` + `rsync`）：
+
+```bash
+chmod +x install.sh
+./install.sh              # 安装 / 升级
+./install.sh --uninstall  # 卸载
+```
+
+### 手动安装
+
+1. 启用 CEP 开发模式（未签名扩展必需）：
 
    **Windows**：双击导入 `enable_cep_debug.reg`，或手动给 `HKCU\Software\Adobe\CSXS.9`（以及 10 / 11 / 12）添加字符串值 `PlayerDebugMode = 1`。
 
@@ -70,14 +98,14 @@
    for v in 9 10 11 12; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done
    ```
 
-3. 复制面板到 CEP 扩展目录：
+2. 复制面板到 CEP 扩展目录：
 
    ```
    Windows: %APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel
    macOS:   ~/Library/Application Support/Adobe/CEP/extensions/comfyui-ps-panel
    ```
 
-4. **完全退出并重启 Photoshop** → 菜单「窗口 → 扩展（增效工具）→ ComfyUI ↔ PS 桥接」。
+3. **完全退出并重启 Photoshop** → 菜单「窗口 → 扩展（增效工具）→ ComfyUI ↔ PS 桥接」。
 
 详细步骤与排错见 [docs/INSTALL.md](docs/INSTALL.md)。
 

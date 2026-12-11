@@ -2,6 +2,16 @@
 
 > 适用于 Windows 为主；macOS 路径一并给出，但未做完整验证。
 
+## 0. 一键安装脚本（推荐）
+
+- **Windows**：双击 `install.bat`，或执行 `.\install.ps1`。
+  脚本自动完成第 2、3 步（CEP 调试模式 + 复制面板），并把旧版本备份到 `%APPDATA%\comfyui-ps-panel\backup\`；不需要管理员权限。
+  - `-Uninstall` 卸载（保留用户数据）；`-Uninstall -PurgeUserData` 连用户数据一起清
+  - `-DryRun` 只打印计划；`-ExtensionsDir <目录>` 指定位置；`-NoBackup` 覆盖时不备份
+- **macOS**：`chmod +x install.sh && ./install.sh`（`--uninstall` / `--dry-run` / `--dest <目录>`）
+
+脚本跑完仍需按第 4 步**完全重启 Photoshop**。下面的手动步骤可用于排查脚本没生效的情况。
+
 ## 1. 环境检查
 
 - Photoshop 2020 (21.0) 或更新版本（CEP 9+）
@@ -114,4 +124,6 @@ CEP 9 的硬限制，滚动容器与 CEF 参数都无法解决。使用提示词
 
 ## 7. 卸载
 
-删除 `%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel`（以及可选的 `%APPDATA%\comfyui-ps-panel` 用户数据目录），重启 PS。
+推荐：`.\install.ps1 -Uninstall`（macOS 用 `./install.sh --uninstall`）。
+
+手动：删除 `%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel`（以及可选的 `%APPDATA%\comfyui-ps-panel` 用户数据目录），重启 PS。用户数据目录存放主题、头像、设置与 `diag.log`，删除后这些自定义会丢失。
