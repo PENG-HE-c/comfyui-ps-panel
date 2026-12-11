@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>ComfyUI ↔ PS 桥接</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="title-wrap">
+        <h1 class="title" id="panelTitle">笛风_ComfyUI ↔ Photoshop</h1>
+        <img class="edit-icon edit-title-icon" src="img/edit-icon.png" title="编辑名称">
+      </div>
+      <p class="subtitle">从 PS 取图 → 跑 ComfyUI 工作流 → 结果回写 PS</p>
+    </div>
+    <div class="avatar-wrap">
+      <img id="avatarImg" class="avatar" src="img/avatar.gif" alt="头像">
+      <video id="avatarVideo" class="avatar" autoplay loop muted playsinline style="display:none;"></video>
+      <img class="edit-icon edit-avatar-icon" src="img/camera-icon.png" title="修改头像">
+    </div>
+  </div>
+
+  <div class="monitor-bar">
+    <div class="mon-ring">
+      <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.5"/><circle class="ring-fill cpu" id="monCpu" cx="18" cy="18" r="15.5"/></svg>
+      <div class="mon-center"><span class="mon-val" id="monCpuTxt">--%</span></div>
+      <span class="mon-name">CPU</span>
+    </div>
+    <div class="mon-ring">
+      <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.5"/><circle class="ring-fill ram" id="monRam" cx="18" cy="18" r="15.5"/></svg>
+      <div class="mon-center"><span class="mon-val" id="monRamTxt">--%</span></div>
+      <span class="mon-name">RAM</span>
+    </div>
+    <div class="mon-ring">
+      <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.5"/><circle class="ring-fill gpu" id="monGpu" cx="18" cy="18" r="15.5"/></svg>
+      <div class="mon-center"><span class="mon-val" id="monGpuTxt">--%</span></div>
+      <span class="mon-name">GPU</span>
+    </div>
+    <div class="mon-ring">
+      <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.5"/><circle class="ring-fill vram" id="monVram" cx="18" cy="18" r="15.5"/></svg>
+      <div class="mon-center"><span class="mon-val" id="monVramTxt">--%</span></div>
+      <span class="mon-name">VRAM</span>
+    </div>
+    <div class="mon-ring temp-ring">
+      <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.5" stroke="#3a3a48"/></svg>
+      <div class="mon-center"><span class="mon-val" id="monGpuTemp">--°</span></div>
+      <span class="mon-name">GPU°</span>
+    </div>
+  </div>
+
+  <div class="tab-bar">
+    <button class="tab-btn active" data-tab="workflow">本地工作流</button>
+    <button class="tab-btn" data-tab="livepaint">实时绘画</button>
+    <button class="tab-btn" data-tab="api">API接口</button>
+    <button class="tab-btn" data-tab="help">使用说明</button>
+    <div style="margin-left:auto;position:relative;display:flex;align-items:center;height:100%;">
+      <button id="btnSettings" style="background:transparent;border:none;cursor:pointer;padding:0;line-height:1;display:flex;align-items:center;transition:opacity 0.2s;">
+        <img id="settingsIcon" src="img/settings-default.png" style="width:18px;height:18px;display:block;">
+      </button>
+      <!-- 设置下拉菜单 -->
+      <div id="settingsDropdown" style="display:none;position:absolute;top:100%;right:0;background:#282833;border:1px solid #3a3a48;border-radius:8px;padding:10px;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,0.3);min-width:180px;box-sizing:border-box;">
+        <div style="font-size:12px;color:#888;margin-bottom:6px;text-align:left;box-sizing:border-box;">主题切换</div>
+        <div id="themeOptions" style="box-sizing:border-box;">
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="default" checked style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">默认</span>
+          </div>
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="space-blue" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">太空蓝</span>
+          </div>
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="black" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">黑色</span>
+          </div>
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="gray" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">灰色</span>
+          </div>
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="white" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">白色</span>
+          </div>
+          <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+            <input type="radio" name="theme" value="custom" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+            <span style="vertical-align:middle;margin-left:8px;">自定义</span>
+          </div>
+        </div>
+        <!-- 自定义颜色选择器 -->
+        <div id="customThemePicker" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid #3a3a48;">
+          <div style="font-size:12px;color:#888;margin-bottom:6px;">自定义颜色</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;color:#c9c9d6;width:60px;">背景</span>
+              <input type="color" id="customBg" value="#1e1e24" style="width:40px;height:24px;padding:0;cursor:pointer;">
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;color:#c9c9d6;width:60px;">面板</span>
+              <input type="color" id="customPanel" value="#282833" style="width:40px;height:24px;padding:0;cursor:pointer;">
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;color:#c9c9d6;width:60px;">边框</span>
+              <input type="color" id="customBorder" value="#3a3a48" style="width:40px;height:24px;padding:0;cursor:pointer;">
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;color:#c9c9d6;width:60px;">文字</span>
+              <input type="color" id="customText" value="#c9c9d6" style="width:40px;height:24px;padding:0;cursor:pointer;">
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;color:#c9c9d6;width:60px;">次要文字</span>
+              <input type="color" id="customTextDim" value="#888888" style="width:40px;height:24px;padding:0;cursor:pointer;">
+            </div>
+          </div>
+        </div>
+        <!-- 字体选择 -->
+        <div id="fontPicker" style="margin-top:8px;padding-top:8px;border-top:1px solid #3a3a48;">
+          <div style="font-size:12px;color:#888;margin-bottom:6px;text-align:left;box-sizing:border-box;">选择字体</div>
+          <select id="fontSelect" style="width:100%;height:28px;background:#1e1e24;color:#c9c9d6;border:1px solid #3a3a48;border-radius:4px;padding:0 6px;box-sizing:border-box;font-size:12px;">
+            <option value="default">默认字体</option>
+          </select>
+        </div>
+        <!-- PS 脚本选择 -->
+        <div id="psScriptPicker" style="margin-top:8px;padding-top:8px;border-top:1px solid #3a3a48;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-size:12px;color:#888;text-align:left;box-sizing:border-box;">PS 脚本</span>
+            <div style="display:flex;gap:4px;">
+              <button id="btnAddPsScript" style="width:20px;height:20px;padding:0;font-size:14px;line-height:1;border-radius:3px;cursor:pointer;">+</button>
+              <button id="btnDelPsScript" style="width:20px;height:20px;padding:0;font-size:14px;line-height:1;border-radius:3px;cursor:pointer;">-</button>
+            </div>
+          </div>
+          <select id="psScriptSelect" style="width:100%;height:28px;padding:0 6px;box-sizing:border-box;font-size:12px;border-radius:4px;">
+            <option value="">请选择脚本…</option>
+          </select>
+          <button id="btnRunPsScript" style="width:100%;height:26px;margin-top:6px;border-radius:4px;cursor:pointer;font-size:12px;">执行该脚本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="tab-workflow">
+
+    <section class="card config-card">
+      <div class="config-block">
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <button id="btnStartComfy" class="btn small" style="flex:1;">🚀 启动 ComfyUI</button>
+          <button id="btnStopComfy" class="btn small" style="flex:1;">⏹️ 结束 ComfyUI</button>
+        </div>
+        <label>本地 ComfyUI 目录（整合包 / 桌面版）</label>
+        <div style="display:flex;gap:6px;">
+          <input id="comfyDir" type="text" placeholder="ComfyUI 根目录（整合包或桌面版，自动检测）" style="flex:1;">
+          <button id="btnRefreshComfyDir" class="btn small" title="自动检测 ComfyUI 目录（整合包与桌面版）" style="flex:0 0 auto;">🔄</button>
+        </div>
+        <input id="server" type="hidden" value="">
+        <div id="comfyStatus" style="font-size:12px;padding:4px 0;color:#e74c3c;">本地ComfyUI未连接</div>
+        <div style="display:flex;align-items:flex-start;gap:6px;margin-top:2px;">
+          <div id="comfyIOInfo" style="flex:1;min-width:0;font-size:11px;line-height:1.55;color:#888;">input：统计中…　output：统计中…</div>
+          <button id="btnCleanComfyIO" class="btn small" style="flex:0 0 auto;padding:2px 10px;font-size:11px;" title="永久删除 ComfyUI 的 input 与 output 文件夹内的所有文件（不可恢复）">清理</button>
+        </div>
+        <div id="startProgress" style="display:none;margin-top:4px;">
+          <div style="background:var(--theme-bg, #1a1a20);border-radius:4px;height:6px;overflow:hidden;position:relative;">
+            <div id="startProgressBar" style="background:#4CAF50;height:100%;width:40%;position:absolute;left:-40%;border-radius:999px;animation:loadingSlide 1.2s ease-in-out infinite;"></div>
+          </div>
+          <div id="startProgressText" style="font-size:11px;color:#888;margin-top:2px;">启动中…</div>
+        </div>
+        <style>
+          @keyframes loadingSlide {
+            0% { left: -40%; }
+            50% { left: 30%; }
+            100% { left: 100%; }
+          }
+        </style>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block">
+        <label>ComfyUI 内置工作流（目录）</label>
+        <div class="wfdir-row">
+          <input id="wfDir" type="text" value="" placeholder="ComfyUI 工作流目录（自动检测）">
+          <button id="btnRefresh" class="btn small">刷新</button>
+        </div>
+        <select id="wfSel"></select>
+
+        <div id="promptBlock">
+          <label class="mt">提示词（写入工作流的提示词节点）</label>
+          <div class="wfdir-row">
+            <textarea id="promptText" rows="2" autocomplete="off" spellcheck="false" placeholder="需要提示词的工作流，在此输入提示词；留空则用工作流自带的提示词"></textarea>
+            <button id="btnEditPrompt" class="btn small" title="用系统记事本编辑（解决输入法不跟随）">编辑</button>
+          </div>
+          <select id="promptSel">
+            <option value="auto">自动（跟随主输出）</option>
+          </select>
+          <div class="wfdir-row mt">
+            <input id="promptNodeCustom" type="text" placeholder="自定义节点 ID（留空则用下拉）" title="填了则优先用这个节点 ID 写入提示词">
+            <button id="btnClearPromptCustom" class="btn small" title="清空自定义节点 ID">清除</button>
+          </div>
+        </div>
+
+        <!-- 相机位置（仅工作流有 Multiangle Camera 节点时显示） -->
+        <div id="cameraArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">相机位置（Multiangle Camera）</label>
+            <label id="cameraReset" style="margin:0;font-size:11px;color:#888;cursor:pointer;" title="恢复默认机位">重置</label>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <label style="margin:0;font-size:11px;color:#888;flex:0 0 56px;">水平角度</label>
+            <input id="camHorizontal" type="range" min="0" max="360" step="1" value="0" style="flex:1;">
+            <input id="camHorizontalVal" type="number" min="0" max="360" step="1" value="0" title="可直接输入角度" style="flex:0 0 52px;width:52px;font-size:11px;text-align:right;padding:2px 4px;">
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <label style="margin:0;font-size:11px;color:#888;flex:0 0 56px;">垂直角度</label>
+            <input id="camVertical" type="range" min="-30" max="60" step="1" value="0" style="flex:1;">
+            <input id="camVerticalVal" type="number" min="-30" max="60" step="1" value="0" title="可直接输入角度" style="flex:0 0 52px;width:52px;font-size:11px;text-align:right;padding:2px 4px;">
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <label style="margin:0;font-size:11px;color:#888;flex:0 0 56px;">缩放距离</label>
+            <input id="camZoom" type="range" min="0" max="10" step="0.1" value="5" style="flex:1;">
+            <input id="camZoomVal" type="number" min="0" max="10" step="0.1" value="5" title="可直接输入距离" style="flex:0 0 52px;width:52px;font-size:11px;text-align:right;padding:2px 4px;">
+          </div>
+          <label style="font-size:11px;color:#888;margin-top:4px;display:block;">水平 0°=正面，90°=正右侧面，180°=背面，270°=正左侧面；垂直 -30°=仰拍，60°=俯拍；缩放越小越广。</label>
+        </div>
+
+        <!-- 遮罩画笔（仅工作流有遮罩输入时显示） -->
+        <div id="maskBrushArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">遮罩画笔（涂抹需要重绘的区域）</label>
+            <label id="maskBrushState" style="margin:0;font-size:11px;color:#888;">未涂抹</label>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <label style="margin:0;font-size:11px;color:#888;flex:0 0 auto;">笔刷</label>
+            <input id="maskBrushSize" type="range" min="4" max="200" step="2" value="40" style="flex:1;">
+            <label id="maskBrushSizeVal" style="margin:0;font-size:11px;color:#888;flex:0 0 28px;text-align:right;">40</label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
+            <label style="margin:0;font-size:11px;color:#888;flex:0 0 auto;">颜色</label>
+            <div id="maskColorPicker" style="display:flex;gap:8px;align-items:center;">
+              <button class="mask-color-dot" data-color="#ff3b3b" title="红色" style="background:#ff3b3b;"></button>
+              <button class="mask-color-dot" data-color="#33d17a" title="绿色" style="background:#33d17a;"></button>
+              <button class="mask-color-dot" data-color="#3b82f6" title="蓝色" style="background:#3b82f6;"></button>
+              <button class="mask-color-dot" data-color="#ffffff" title="白色" style="background:#ffffff;"></button>
+              <button class="mask-color-dot" data-color="#000000" title="黑色" style="background:#000000;"></button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:6px;">
+            <button id="btnMaskLoad" class="btn small" style="flex:1;margin:0;">载入当前画面</button>
+            <button id="btnMaskClear" class="btn small" style="flex:1;margin:0;">清除遮罩</button>
+          </div>
+          <div style="position:relative;width:100%;background:var(--theme-bg,#141418);border:1px solid var(--theme-border,#3a3a48);border-radius:8px;overflow:hidden;">
+            <canvas id="maskCanvas" width="600" height="360" style="width:100%;display:block;cursor:none;"></canvas>
+            <div id="maskBrushCursor" style="position:absolute;border:1px solid #ffffff;border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%);box-shadow:0 0 0 1px rgba(0,0,0,0.6);"></div>
+          </div>
+          <label style="font-size:11px;color:#888;margin-top:4px;display:block;">涂抹区域会作为遮罩上传并接入工作流的遮罩输入；不涂抹则用工作流原有遮罩。</label>
+        </div>
+
+        <!-- 外补画板参数（仅工作流有 ImagePadForOutpaint 节点时显示） -->
+        <div id="outpaintArea" style="display:none;margin-top:10px;">
+          <label style="margin:0 0 6px 0;font-size:12px;color:#aaa;">外补画板（扩图）</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <div><label style="font-size:11px;color:#888;">左补</label><input id="outpaintLeft" type="number" value="0" style="width:100%;"></div>
+            <div><label style="font-size:11px;color:#888;">上补</label><input id="outpaintTop" type="number" value="0" style="width:100%;"></div>
+            <div><label style="font-size:11px;color:#888;">右补</label><input id="outpaintRight" type="number" value="0" style="width:100%;"></div>
+            <div><label style="font-size:11px;color:#888;">下补</label><input id="outpaintBottom" type="number" value="0" style="width:100%;"></div>
+          </div>
+          <label style="font-size:11px;color:#888;margin-top:6px;display:block;">羽化</label>
+          <input id="outpaintFeather" type="number" value="40" style="width:100%;">
+        </div>
+
+        <!-- 重绘幅度（仅“图像重绘 / 洗图”类工作流显示） -->
+        <div id="denoiseArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">重绘幅度（降噪 denoise）</label>
+            <label id="denoiseNodeInfo" style="margin:0;font-size:11px;color:#888;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</label>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="denoiseSlider" type="range" min="0" max="1" step="0.01" value="0.5" style="flex:1;">
+            <input id="denoiseValue" type="number" min="0" max="1" step="0.01" value="0.5" title="可直接输入 0~1 的数值" style="flex:0 0 64px;width:64px;font-size:11px;text-align:right;padding:2px 4px;">
+          </div>
+          <label style="font-size:11px;color:#888;margin-top:4px;display:block;">数值写入工作流的降噪参数：越小越接近原图，越大改动越多。</label>
+        </div>
+
+        <!-- 图像缩放参数（仅工作流有 ImageResize+ 节点时显示） -->
+        <div id="imgResizeArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">图像缩放（图层像素）</label>
+            <button id="btnImgResizeDefault" class="btn small" style="margin:0;padding:3px 10px;" title="启用后运行任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定">默认像素</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <div><label style="font-size:11px;color:#888;">宽</label><input id="imgResizeWidth" type="number" value="1024" style="width:100%;"></div>
+            <div><label style="font-size:11px;color:#888;">高</label><input id="imgResizeHeight" type="number" value="1024" style="width:100%;"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block">
+        <div class="row2">
+          <div>
+            <label>取图（第一个图像节点）</label>
+            <select id="source">
+              <option value="active_layer">活动图层（产品/抠图）</option>
+              <option value="active_document">整幅文档</option>
+              <option value="selected_area">当前选区</option>
+              <option value="none">不取图（文生图）</option>
+            </select>
+          </div>
+          <div>
+            <label>结果回写</label>
+            <select id="importMode">
+              <option value="new_document">新文档</option>
+              <option value="new_layer">当前画布新建图层</option>
+              <option value="paste_in_place">当前画布就地粘贴</option>
+              <option value="smart_object">智能对象（视频用）</option>
+            </select>
+          </div>
+        </div>
+        <select id="overrideSel" style="display:none;">
+          <option value="auto">自动</option>
+        </select>
+
+        <!-- 扩图工作流说明（仅工作流有 ImagePadForOutpaint 节点时显示） -->
+        <div id="outpaintHint" style="display:none;margin-top:6px;font-size:11px;color:#888;line-height:1.6;">
+          📝 扩图工作流说明：取图使用当前选区（选取不透明区域选区），结果回写使用当前画布新建图层，扩图工作流不需要填写提示词。
+        </div>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block" id="refImagesBlock" style="display:none;">
+        <label>参考图（工作流中的加载图像节点）</label>
+        <div id="refImagesList"></div>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block" id="refVideosBlock" style="display:none;">
+        <label>参考视频（工作流中的加载视频节点）</label>
+        <div id="refVideosList"></div>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block" id="resolutionBlock" style="display:none;">
+        <label>视频分辨率</label>
+        <div class="row2">
+          <div>
+            <label style="font-size:10px;">宽高比</label>
+            <select id="aspectRatioSel"></select>
+          </div>
+          <div>
+            <label style="font-size:10px;">百万像素</label>
+            <select id="megapixelsSel"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <p class="hint">
+        使用前请确认：Photoshop 已打开；ComfyUI 已启动并加 <b>--enable-cors</b> 参数。
+      </p>
+    </section>
+  </div>
+
+  <div class="panel" id="tab-livepaint" style="display:none;">
+    <section class="card config-card">
+      <div class="config-block">
+        <h3 style="margin:0 0 10px 0;font-size:14px;color:#e6e6eb;">实时绘画</h3>
+        <label>选择工作流</label>
+        <select id="livepaintWfSel"></select>
+        <label style="margin-top:6px;display:block;">提示词</label>
+        <div class="wfdir-row">
+          <textarea id="livepaintPrompt" rows="2" autocomplete="off" spellcheck="false" placeholder="输入提示词...">将画板上的草稿转化为高清、真实的成品图，完善细节与光影，保持主体轮廓。</textarea>
+          <button id="btnEditLivepaintPrompt" class="btn small" title="用系统记事本编辑（解决输入法不跟随）">编辑</button>
+        </div>
+        <div id="livepaintCanvas" style="width:100%;aspect-ratio:1/1;background:#1a1a1a;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-top:10px;">
+          <span style="color:#666;font-size:12px;">等待生成…</span>
+        </div>
+        <button id="btnLivePaintCapture" class="btn" style="width:100%;margin-top:10px;">确认图片回传PS</button>
+        <button id="btnLivePaintSync" class="btn" style="width:100%;margin-top:6px;">🔴 启动实时联动</button>
+        <div class="wfdir-row" style="margin-top:6px;">
+          <input id="livePaintNodeId" type="text" placeholder="自定义节点ID（留空自动）" title="手动指定要上传图片的节点ID">
+          <button id="btnLivePaintNodeClear" class="btn small" title="清空自定义节点ID">清除</button>
+        </div>
+
+        <!-- 图像缩放参数（仅工作流有 ImageResize+ 节点时显示） -->
+        <div id="liveImgResizeArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">图像缩放（图层像素）</label>
+            <button id="btnLiveImgResizeDefault" class="btn small" style="margin:0;padding:3px 10px;" title="启用后运行任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定">默认像素</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <div><label style="font-size:11px;color:#888;">宽</label><input id="liveImgResizeWidth" type="number" value="1024" style="width:100%;"></div>
+            <div><label style="font-size:11px;color:#888;">高</label><input id="liveImgResizeHeight" type="number" value="1024" style="width:100%;"></div>
+          </div>
+        </div>
+
+        </div>
+    </section>
+  </div>
+
+  <div class="panel" id="tab-api" style="display:none;">
+    <section class="card config-card">
+      <div class="config-block">
+        <h3 style="margin:0 0 10px 0;font-size:14px;color:#e6e6eb;">API 接口配置</h3>
+
+        <label>API 平台</label>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <select id="apiPlatform" style="flex:1;">
+            <option value="">-- 选择平台 --</option>
+          </select>
+          <span id="apiQuotaStatus" style="font-size:11px;color:#888;min-width:60px;text-align:right;">未检测</span>
+          <button id="btnApiAdd" class="btn small" title="添加新平台">+</button>
+          <button id="btnApiDel" class="btn small" title="删除当前平台">-</button>
+        </div>
+
+        <div id="xinbaoCfg" style="display:none;margin-top:10px;border:1px solid #3a3a48;border-radius:8px;padding:10px;">
+          <h4 style="margin:0 0 8px 0;font-size:13px;color:#e6e6eb;">心宝AI画板 · 直连（Gemini 兼容异步）</h4>
+          <p class="hint" style="margin:0 0 8px 0;">「API 地址」填 https://async.xinbao-ai.com；「API Key」填心宝渠道 Key。模型用下方下拉或按 /v1beta/models/{模型}:generateContent 格式。</p>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <div style="flex:1;">
+              <label>画面比例</label>
+              <select id="xAspectRatio">
+                <option value="auto">auto</option>
+                <option value="1:1">1:1</option>
+                <option value="4:5">4:5</option>
+                <option value="3:4">3:4</option>
+                <option value="2:3">2:3</option>
+                <option value="9:16">9:16</option>
+                <option value="16:9">16:9</option>
+                <option value="3:2">3:2</option>
+                <option value="4:3">4:3</option>
+                <option value="21:9">21:9</option>
+              </select>
+            </div>
+            <div style="flex:1;">
+              <label>图片尺寸</label>
+              <select id="xImageSize">
+                <option value="2K">2K</option>
+                <option value="1K">1K</option>
+                <option value="4K">4K</option>
+              </select>
+            </div>
+          </div>
+          <p class="hint" style="margin:6px 0 0 0;">此方式无需运行「心宝AI画板」应用，插件直接 HTTP 调用 async.xinbao-ai.com。可用性以实际生成为准。</p>
+        </div>
+
+        <label>平台名称</label>
+        <input id="apiName" type="text" placeholder="如：阿里通义万相">
+
+        <div id="apiNetBlock">
+        <label>API 地址</label>
+        <input id="apiUrl" type="text" value="" placeholder="https://api.example.com/v1/images/generations">
+
+        <label>API Key</label>
+        <input id="apiKey" type="text" value="" placeholder="输入 API Key">
+        </div>
+
+        <label>模型</label>
+        <div style="display:flex;gap:6px;">
+          <select id="apiModel" style="flex:1;">
+            <option value="">-- 选择模型 --</option>
+          </select>
+          <button id="btnApiModelEdit" class="btn small" title="手动输入模型">✏️</button>
+          <button id="btnApiModelClear" class="btn small" title="清除模型">✕</button>
+        </div>
+        <input id="apiModelManual" type="text" style="display:none;margin-top:6px;" placeholder="手动输入模型名称">
+        <button id="btnApiLoadModels" class="btn small" style="margin-top:6px;">加载可用模型</button>
+
+        <button id="btnApiPing" class="btn small" style="margin-top:6px;">测试连接</button>
+        <button id="btnApiSave" class="btn small" style="margin-top:6px;">保存配置</button>
+        <button id="btnApiQuota" class="btn small" style="margin-top:6px;">查询额度</button>
+        <div id="apiQuotaInfo" style="margin-top:8px;padding:8px;background:#2a2a38;border-radius:6px;font-size:12px;color:#aaa;display:none;">
+        </div>
+      </div>
+
+      <div class="config-divider"></div>
+
+      <div class="config-block">
+        <label>提示词</label>
+        <div class="wfdir-row">
+          <textarea id="apiPrompt" placeholder="输入提示词..." style="min-height:150px;"></textarea>
+          <button id="btnEditApiPrompt" class="btn small" title="用系统记事本编辑">编辑</button>
+        </div>
+
+        <label>反向提示词（可选）</label>
+        <div class="wfdir-row">
+          <textarea id="apiNegative" placeholder="输入反向提示词..." style="min-height:70px;"></textarea>
+          <button id="btnEditApiNegative" class="btn small" title="用系统记事本编辑">编辑</button>
+        </div>
+        
+        <label>参考图（可选，可多选）</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btnApiActiveLayer" class="btn small">活动图层</button>
+          <button id="btnApiSelection" class="btn small">当前选区</button>
+          <button id="btnApiPickImg" class="btn small">本地图片</button>
+        </div>
+        <div id="apiImgThumbs" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+        
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <div style="flex:1;">
+            <label>宽度</label>
+            <input id="apiWidth" type="number" value="1024" style="width:100%;">
+          </div>
+          <div style="flex:1;">
+            <label>高度</label>
+            <input id="apiHeight" type="number" value="1024" style="width:100%;">
+          </div>
+          <div style="flex:1;">
+            <label>数量</label>
+            <input id="apiCount" type="number" value="1" min="1" max="10" style="width:100%;">
+          </div>
+        </div>
+
+        <label style="margin-top:8px;">自动取图</label>
+        <select id="apiAutoCapture">
+          <option value="active_layer">活动图层</option>
+          <option value="selection">当前选区</option>
+          <option value="none">不取图</option>
+        </select>
+
+        <label style="margin-top:8px;">回写方式</label>
+        <select id="apiImportMode">
+          <option value="new_document">新文档</option>
+          <option value="new_layer">当前画布新建图层</option>
+          <option value="paste_in_place">当前画布就地粘贴</option>
+        </select>
+      </div>
+    </section>
+  </div>
+
+  <div class="panel" id="tab-help" style="display:none;">
+    <section class="card config-card">
+      <div class="config-block">
+        <h3 style="margin:0 0 10px 0;font-size:14px;color:#e6e6eb;">使用说明</h3>
+
+        <div style="font-size:12px;color:#a0a8c0;line-height:1.6;">
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">1. ComfyUI 启动/停止</b></p>
+          <p style="margin:0 0 12px 0;">- 自动检测本地 ComfyUI 目录（可手动修改，右边有刷新按钮）<br>
+          - 点击"🚀 启动 ComfyUI"后台启动，不弹出窗口、不自动打开浏览器<br>
+          - 启动时显示绿色循环加载动画，文字实时显示启动阶段（安全扫描/加载模型/启动服务器）<br>
+          - 点击"⏹️ 结束 ComfyUI"显示蓝色循环动画，精准停止进程，不误杀其他 Python</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">2. 本地工作流</b></p>
+          <p style="margin:0 0 12px 0;">- 选择工作流目录，下拉框选择工作流<br>
+          - 插件自动检测图片/视频/分辨率/画布节点<br>
+          - 图像缩放宽高自动同步 PS 当前文档尺寸，切换文档实时更新<br>
+          - 提示词可点"编辑"用记事本打开（解决输入法不跟随）<br>
+          - 参考图/参考视频可多选，留空时自动填充主图<br>
+          - 参考视频自动用 ffmpeg 截取第一帧显示缩略图</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">3. 画布实时联动（PainterNode）</b></p>
+          <p style="margin:0 0 12px 0;">- 工作流含画布节点时自动显示"新建黑色画布图层"<br>
+          - 点击"启动实时联动"，每2秒检测活动图层变化，有变化才自动生成<br>
+          - PS 中用画笔在画布图层绘制，实时同步到 ComfyUI<br>
+          - 工作流含 ImageResize+ 节点时显示"图像缩放（图层像素）"，宽高自动同步 PS 当前文档尺寸</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">4. API接口</b></p>
+          <p style="margin:0 0 12px 0;">- 支持多平台增删改（SiliconFlow、Gemini、Cloudflare 等）<br>
+          - 每个平台独立保存地址、Key、模型、尺寸等设置<br>
+          - 自动取图：活动图层/当前选区/不取图<br>
+          - 回写方式：新文档/当前画布新建图层/就地粘贴<br>
+          - 选区取图 + 就地粘贴时自动保留选区，结果精准对齐原位置<br>
+          - 提示词和反向提示词都可用记事本编辑</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">5. 主题与字体设置</b></p>
+          <p style="margin:0 0 12px 0;">- 点击标签栏最右边的 ⚙️ 设置按钮打开设置<br>
+          - 支持6种主题：默认、太空蓝、黑色、灰色、白色、自定义<br>
+          - 自定义主题可调整背景、面板、边框、文字、次要文字颜色<br>
+          - 支持选择系统字体，中文字体在上、英文字体在下<br>
+          - 主题和字体设置自动保存，重启插件后保持</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">6. PS 脚本</b></p>
+          <p style="margin:0 0 12px 0;">- 设置下拉菜单中添加了 PS 脚本功能<br>
+          - 点击"+"按钮添加本地 .jsx 脚本到 ps-scripts 文件夹<br>
+          - 点击"-"按钮删除选中的脚本<br>
+          - 选择脚本后点击"执行该脚本"按钮运行<br>
+          - 脚本选择自动保存，重启插件后保持</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 释放显存</b></p>
+          <p style="margin:0 0 12px 0;">- 状态栏进度条下方有"释放显存"按钮<br>
+          - 点击后自动卸载所有模型，释放 GPU 显存和内存<br>
+          - 下次运行工作流时需要重新加载模型</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">8. 头像/名称自定义</b></p>
+          <p style="margin:0 0 12px 0;">- 点击头像可更换，支持格式：PNG/JPG/WebP/GIF/BMP/SVG/MP4/WebM/MOV/AVI/MKV<br>
+          - GIF 动图和视频会自动播放<br>
+          - 点击名称可编辑（最多22字符）<br>
+          - 设置自动保存，重启插件后保持</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">9. 安装说明</b></p>
+          <p style="margin:0 0 12px 0;">- 插件安装路径：<code style="background:#1a1a20;padding:2px 4px;border-radius:3px;">%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel</code><br>
+          - 首次使用需启用 CEP 调试插件（注册表设置 PlayerDebugMode=1）<br>
+          - 安装后完全退出 Photoshop 再重新打开<br>
+          - 在 Photoshop 菜单：窗口 → 扩展 → ComfyUI-PS 桥接</p>
+
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">10. 注意事项</b></p>
+          <p style="margin:0;">- ComfyUI 需加 --enable-cors-header 参数启动<br>
+          - 切换工作流后提示词会自动清空<br>
+          - 修改设置后完全退出 Photoshop 再重新打开生效<br>
+          - 中文输入法在输入框中不跟随是 CEP 限制，用"编辑"按钮绕过<br>
+          - 启动 ComfyUI 前会自动检测目录是否存在</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="footer">
+    <section class="card status">
+      <div class="status-header">
+        <label>状态</label>
+        <img id="loadingStatic" class="loading-anim" src="img/loading-static.png" alt="">
+        <img id="loadingAnim" class="loading-anim" src="img/loading.gif" alt="" style="display:none;">
+        <span id="runTime" class="run-time">运行总时长：0.0s</span>
+      </div>
+      <div id="log" class="log">等待操作…</div>
+      <div id="progressWrap" class="progress-wrap">
+        <div id="progress" class="progress">
+          <img id="flame" class="flame" src="img/flame.gif" alt="">
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div id="progressStatus" class="progress-status">空闲</div>
+        <button id="btnFreeMemory" class="btn btn-small" style="padding:2px 10px;font-size:11px;margin-top:9px;">释放显存</button>
+      </div>
+    </section>
+    <div class="opt-row">
+      <label class="opt"><input type="checkbox" id="randomSeed" checked> 随机种子（强制重新生成）</label>
+    </div>
+    <div class="btn-row">
+      <button id="btnRun" class="btn primary" disabled>启动任务</button>
+      <button id="btnCancel" class="btn danger" disabled>取消任务</button>
+    </div>
+  </div>
+
+  <script src="js/cep-api.js"></script>
+  <script src="js/comfyui.js"></script>
+  <script src="js/graph2api.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
