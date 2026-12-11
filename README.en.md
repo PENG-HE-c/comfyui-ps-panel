@@ -87,4 +87,4 @@ No build step. After editing `js/`, `index.html` or `css/`, close and reopen the
 
 ## License
 
-[MIT](LICENSE) © 2026 comfyui-ps-panel contributors
+[MIT](LICENSE) © 2026 笛风

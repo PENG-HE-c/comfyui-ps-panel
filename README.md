@@ -163,7 +163,7 @@ comfyui-ps-panel/
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 comfyui-ps-panel contributors
+[MIT](LICENSE) © 2026 笛风
 
 ---
 

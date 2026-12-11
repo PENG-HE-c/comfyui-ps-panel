@@ -2304,7 +2304,6 @@
 
         // 方式3：常见路径兜底
         var candidates = [
-            'F:/AI/ComfyUI/',
             'I:/AI/ComfyUI/',
             'C:/ComfyUI/',
             'D:/ComfyUI/',
