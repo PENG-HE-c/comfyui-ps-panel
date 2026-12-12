@@ -217,6 +217,14 @@
             h: parseInt(hEl && hEl.value, 10) || 0
         };
     }
+    // 批量任务输出分辨率（独立于普通图像缩放控件）
+    function getBatchResizeSize() {
+        var wEl = $('batchOutWidth'), hEl = $('batchOutHeight');
+        return {
+            w: parseInt(wEl && wEl.value, 10) || 0,
+            h: parseInt(hEl && hEl.value, 10) || 0
+        };
+    }
     // 解析 psCmd('doc_size') 返回："画布WxH|图层XxYxWxH"
     function parseDocSize(sizeStr) {
         if (!sizeStr || String(sizeStr).indexOf('x') < 0) return null;
@@ -611,7 +619,7 @@
 
     // ---------- 设置持久化（启动/面板打开时恢复上次配置，修改时自动保存） ----------
     var SETTINGS_KEY = 'comfyui-ps-settings';
-    var SIMPLE_FIELDS = ['wfDir', 'source', 'importMode', 'promptText', 'promptNodeCustom', 'livePaintNodeId'];
+    var SIMPLE_FIELDS = ['wfDir', 'source', 'importMode', 'promptText', 'promptNodeCustom', 'livePaintNodeId', 'batchOutWidth', 'batchOutHeight'];
     function collectSettings() {
         var s = {};
         SIMPLE_FIELDS.forEach(function (id) { s[id] = $(id).value; });
@@ -707,7 +715,7 @@
         state._saved = null;
     }
     function bindAutosave() {
-        ['wfDir', 'wfSel', 'source', 'importMode', 'overrideSel', 'promptSel', 'promptText', 'promptNodeCustom', 'randomSeed']
+        ['wfDir', 'wfSel', 'source', 'importMode', 'overrideSel', 'promptSel', 'promptText', 'promptNodeCustom', 'randomSeed', 'batchOutWidth', 'batchOutHeight']
             .forEach(function (id) {
                 var el = $(id);
                 if (!el) return;
@@ -2979,9 +2987,41 @@
         if (batchBtn) {
             batchBtn.setAttribute('data-on', on ? '1' : '0');
             batchBtn.textContent = on ? '● 批量任务（已开）' : '批量任务';
+            if (on) {
+                batchBtn.style.setProperty('background', '#4a7dff', 'important');
+                batchBtn.style.setProperty('color', '#ffffff', 'important');
+                batchBtn.style.setProperty('border-color', '#4a7dff', 'important');
+            } else {
+                batchBtn.style.removeProperty('background');
+                batchBtn.style.removeProperty('color');
+                batchBtn.style.removeProperty('border-color');
+            }
         }
         if ($('source')) $('source').disabled = on;
         if ($('importMode')) $('importMode').disabled = on;
+
+        // 批量输出分辨率行：仅批量开启时显示
+        var sizeRow = $('batchSizeRow');
+        if (sizeRow) sizeRow.style.display = on ? 'grid' : 'none';
+
+        // 批量开启：普通图像缩放控件（宽高输入 + 默认像素按钮）不可用，避免两套分辨率互相干扰
+        ['imgResizeWidth', 'imgResizeHeight', 'btnImgResizeDefault'].forEach(function (id) {
+            var el = $(id);
+            if (!el) return;
+            el.disabled = on;
+            if (id !== 'btnImgResizeDefault') {
+                el.readOnly = on;
+                if (on) {
+                    el.style.setProperty('cursor', 'not-allowed', 'important');
+                    el.style.setProperty('color', currentThemeColors.textDim, 'important');
+                } else {
+                    el.style.removeProperty('cursor');
+                    el.style.removeProperty('color');
+                }
+            }
+        });
+        if (!on) applyResizeLockUI('workflow');
+
         renderBatchThumbs();
     }
 
@@ -3093,6 +3133,7 @@
             if (passed) ok++; else fail++;
         }
         log('→ 批量任务结束：成功 ' + ok + ' 张，失败 ' + fail + ' 张', fail ? 'err' : 'info');
+        state.cancelling = false;
         setBusy(false);
         setProgress(0);
         setStatus('空闲');
@@ -3510,7 +3551,19 @@
                     log('⚠ 当前标签页的工作流未检测到图像缩放（ImageResize+）节点，本次不做尺寸缩放', 'warn');
                 }
                 if (resizeNodeId && workflow[resizeNodeId]) {
-                    if (resizeIsLocked(resizeTabKey)) {
+                    if (batchMode) {
+                        // 批量模式：忽略“默认像素”与普通缩放控件，直接使用批量输出分辨率
+                        var bSize = getBatchResizeSize();
+                        if (!(bSize.w > 0) || !(bSize.h > 0)) {
+                            var fbSize = null;
+                            if (b64) { try { fbSize = await imageSizeOfB64(b64); } catch (e) {} }
+                            if (fbSize) bSize = fbSize;
+                        }
+                        var rsNode = workflow[resizeNodeId];
+                        rsNode.inputs.width = bSize.w;
+                        rsNode.inputs.height = bSize.h;
+                        log('→ 批量输出分辨率写入节点 ' + resizeNodeId + '（' + bSize.w + 'x' + bSize.h + '）', 'info');
+                    } else if (resizeIsLocked(resizeTabKey)) {
                         var bp = bypassResizeNode(workflow, resizeNodeId);
                         if (bp.ok) {
                             log('→ 已启用默认像素（' + (resizeTabKey === 'livepaint' ? '实时绘画' : '本地工作流') + '）：图像缩放节点 ' + resizeNodeId + ' 不参与运算（' + bp.count + ' 处连线直通原图）', 'info');
@@ -3809,7 +3862,6 @@
             } finally {
                 if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
                 state.promptId = null;
-                state.cancelling = false;
                 setProgress(0);
                 setStatus('空闲');
             }
@@ -3858,13 +3910,17 @@
             $('btnCancel').disabled = true;
             return;
         }
-        if (!state.promptId) { log('当前没有进行中的任务', 'info'); return; }
+        // 忙碌中即可取消：提交前/上传中/批次间隙 promptId 可能为空，不应拦截
+        if (state.cancelling) return;
         state.cancelling = true;
+        setStatus('已取消');
         log('→ 正在取消任务…', 'info');
         var srv = getServer();
-        // 中断当前执行 + 从队列删除，双管齐下
-        window.ComfyUI.interrupt(srv).catch(function () {});
-        window.ComfyUI.deleteQueue(srv, state.promptId).catch(function () {});
+        // 有进行中的提示才中断并出队；否则仅置位取消标志，批次循环在下一张前停止
+        if (state.promptId) {
+            window.ComfyUI.interrupt(srv).catch(function () {});
+            window.ComfyUI.deleteQueue(srv, state.promptId).catch(function () {});
+        }
         $('btnCancel').disabled = true;
     };
 

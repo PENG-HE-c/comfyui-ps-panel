@@ -324,6 +324,13 @@
             <button id="btnPickBatch" class="btn small" style="flex:1;display:none;" title="选择本地图片文件或图片文件夹">选取文件/文件夹</button>
             <button id="btnBatchClear" class="btn small" style="flex:0 0 auto;display:none;" title="清空已选图片">清空</button>
           </div>
+          <div id="batchSizeRow" style="display:none;margin-top:8px;">
+            <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">输出图片分辨率（宽×高）</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div><label style="font-size:11px;color:#888;">输出宽</label><input id="batchOutWidth" type="number" min="1" value="1024" style="width:100%;"></div>
+              <div><label style="font-size:11px;color:#888;">输出高</label><input id="batchOutHeight" type="number" min="1" value="1024" style="width:100%;"></div>
+            </div>
+          </div>
           <div id="batchList" style="display:none;margin-top:8px;"></div>
           <div id="batchHint" style="display:none;margin-top:6px;font-size:11px;color:#888;line-height:1.6;">批量生成结果按「PS AI 001.png、PS AI 002.png…」保存回原图片所在文件夹，不写回 Photoshop。</div>
         </div>
