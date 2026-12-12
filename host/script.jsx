@@ -116,10 +116,9 @@ function psPickFile() {
 function psPickBatch() {
     var oldDialogs = app.displayDialogs;
     try { app.displayDialogs = DialogModes.ALL; } catch (e) {}
-    var dlg = new Dialog();
-    dlg.text = '选择批量图片来源';
+    var dlg = new Window('dialog', '选择批量图片来源');
     dlg.orientation = 'column';
-    dlg.alignChildren = 'left';
+    dlg.alignChildren = ['left', 'top'];
     var picked = null;
 
     var btnFile = dlg.add('button', undefined, '选择图片文件…');

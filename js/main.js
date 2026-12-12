@@ -2996,7 +2996,9 @@
     $('btnBatch').onclick = function () {
         state.batch.enabled = !state.batch.enabled;
         if (!state.batch.enabled) {
-            log('→ 已关闭批量任务，恢复取图/回写', 'info');
+            state.batch.files = [];
+            renderBatchThumbs();
+            log('→ 已关闭批量任务，已清空所选图片', 'info');
         } else {
             log('→ 已开启批量任务：请选择本地图片文件或文件夹', 'info');
         }
