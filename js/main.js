@@ -106,6 +106,9 @@
     // ---------- 图像缩放宽高（本地工作流 / 实时绘画 两套输入框联动） ----------
     // “默认像素”：按标签页分别锁定，锁定后运行任务时忽略工作流中的 ImageResize 节点
     var resizeLocked = { workflow: false, livepaint: false };
+    // “等比缩放”：按标签页分别锁定宽高比，ratioVal 记录宽/高比值
+    var ratioLock = { workflow: false, livepaint: false, batch: false };
+    var ratioVal = { workflow: 1, livepaint: 1, batch: 1 };
 
     // 当前标签页：以“此刻实际显示的面板”为第一优先（#tab-livepaint / #tab-workflow），
     // 其次才用点击标签页时记录的 uiTab，最后回落按钮 active 状态。
@@ -143,6 +146,8 @@
         var hEl = (t === 'livepaint') ? $('liveImgResizeHeight') : $('imgResizeHeight');
         if (wEl) wEl.value = w;
         if (hEl) hEl.value = h;
+        // 等比锁定下：以新写入的宽高刷新基准比值
+        if (ratioLock[t] && w > 0 && h > 0) ratioVal[t] = w / h;
     }
     // 应用“默认像素”按钮与输入框的锁定外观
     function applyResizeLockUI(tab) {
@@ -216,6 +221,66 @@
             w: parseInt(wEl && wEl.value, 10) || 0,
             h: parseInt(hEl && hEl.value, 10) || 0
         };
+    }
+    // ---------- 等比缩放锁定 ----------
+    function ratioInputIds(tab) {
+        if (tab === 'livepaint') return { w: 'liveImgResizeWidth', h: 'liveImgResizeHeight', btn: 'btnLiveImgResizeLock' };
+        if (tab === 'batch') return { w: 'batchOutWidth', h: 'batchOutHeight', btn: 'btnBatchResizeLock' };
+        return { w: 'imgResizeWidth', h: 'imgResizeHeight', btn: 'btnImgResizeLock' };
+    }
+    function readRatioWH(tab) {
+        var ids = ratioInputIds(tab);
+        var w = parseInt($(ids.w) && $(ids.w).value, 10) || 0;
+        var h = parseInt($(ids.h) && $(ids.h).value, 10) || 0;
+        return { w: w, h: h };
+    }
+    function applyRatioLockUI(tab) {
+        var ids = ratioInputIds(tab);
+        var btn = $(ids.btn);
+        if (!btn) return;
+        var on = !!ratioLock[tab];
+        btn.setAttribute('data-on', on ? '1' : '0');
+        if (on) {
+            btn.style.setProperty('background', '#4a7dff', 'important');
+            btn.style.setProperty('color', '#fff', 'important');
+            btn.style.setProperty('border-color', '#4a7dff', 'important');
+        } else {
+            btn.style.removeProperty('background');
+            btn.style.removeProperty('color');
+            btn.style.removeProperty('border-color');
+        }
+    }
+    function ratioTabName(tab) {
+        if (tab === 'livepaint') return '实时绘画';
+        if (tab === 'batch') return '批量任务';
+        return '工作流';
+    }
+    function toggleRatioLock(tab) {
+        ratioLock[tab] = !ratioLock[tab];
+        if (ratioLock[tab]) {
+            var s = readRatioWH(tab);
+            if (s.w > 0 && s.h > 0) ratioVal[tab] = s.w / s.h;
+            log('→ ' + ratioTabName(tab) + '：已锁定宽高比', 'info');
+        } else {
+            log('→ ' + ratioTabName(tab) + '：已解除宽高比锁定', 'info');
+        }
+        applyRatioLockUI(tab);
+    }
+    function applyRatioInput(tab, changed) {
+        if (!ratioLock[tab]) return;
+        var ids = ratioInputIds(tab);
+        var wEl = $(ids.w), hEl = $(ids.h);
+        if (!wEl || !hEl) return;
+        var w = parseInt(wEl.value, 10) || 0;
+        var h = parseInt(hEl.value, 10) || 0;
+        var r = ratioVal[tab];
+        if (changed === 'w') {
+            if (w > 0) h = Math.max(1, Math.round(w / r));
+        } else {
+            if (h > 0) w = Math.max(1, Math.round(h * r));
+        }
+        wEl.value = w;
+        hEl.value = h;
     }
     // 批量任务输出分辨率（独立于普通图像缩放控件）
     function getBatchResizeSize() {
@@ -1971,6 +2036,15 @@
     $('btnLiveImgResizeDefault').onclick = function () {
         toggleResizeDefault('livepaint');
     };
+    $('btnImgResizeLock').onclick = function () {
+        toggleRatioLock('workflow');
+    };
+    $('btnLiveImgResizeLock').onclick = function () {
+        toggleRatioLock('livepaint');
+    };
+    $('btnBatchResizeLock').onclick = function () {
+        toggleRatioLock('batch');
+    };
 
     // 手动修改图像缩放宽高后，同步调整 PS 画布尺寸（以画布中点为原点）
     function syncCanvasFromInputs(wId, hId) {
@@ -1994,15 +2068,24 @@
             log('✗ 调整画布失败：' + (e && e.message ? e.message : e), 'err');
         });
     }
-    [['imgResizeWidth', 'imgResizeHeight'], ['liveImgResizeWidth', 'liveImgResizeHeight']].forEach(function (pair) {
-        [pair[0], pair[1]].forEach(function (id) {
-            var el = $(id);
-            if (!el) return;
-            // 仅在回车/失焦（change）时调整画布，避免输入到一半就把画布改成中间值
-            el.addEventListener('change', function () {
-                syncCanvasFromInputs(pair[0], pair[1]);
-            });
-        });
+    [['workflow', 'imgResizeWidth', 'imgResizeHeight'], ['livepaint', 'liveImgResizeWidth', 'liveImgResizeHeight']].forEach(function (pair) {
+        var tab = pair[0], wId = pair[1], hId = pair[2];
+        var wEl = $(wId), hEl = $(hId);
+        if (wEl) {
+            wEl.addEventListener('input', function () { applyRatioInput(tab, 'w'); });
+            wEl.addEventListener('change', function () { syncCanvasFromInputs(wId, hId); });
+        }
+        if (hEl) {
+            hEl.addEventListener('input', function () { applyRatioInput(tab, 'h'); });
+            hEl.addEventListener('change', function () { syncCanvasFromInputs(wId, hId); });
+        }
+    });
+    // 批量任务输出分辨率：仅做等比联动，不同步 PS 画布
+    [['batch', 'batchOutWidth', 'batchOutHeight']].forEach(function (pair) {
+        var tab = pair[0], wId = pair[1], hId = pair[2];
+        var wEl = $(wId), hEl = $(hId);
+        if (wEl) wEl.addEventListener('input', function () { applyRatioInput(tab, 'w'); });
+        if (hEl) hEl.addEventListener('input', function () { applyRatioInput(tab, 'h'); });
     });
 
     // 取图按钮：把实时绘画窗口中的图像取到 PS 当前文档新建图层
@@ -3006,9 +3089,9 @@
                 batchBtn.style.setProperty('color', '#ffffff', 'important');
                 batchBtn.style.setProperty('border-color', '#4a7dff', 'important');
             } else {
-                batchBtn.style.removeProperty('background');
-                batchBtn.style.removeProperty('color');
-                batchBtn.style.removeProperty('border-color');
+                batchBtn.style.setProperty('background', '#2e9e5b', 'important');
+                batchBtn.style.setProperty('color', '#ffffff', 'important');
+                batchBtn.style.setProperty('border-color', '#2e9e5b', 'important');
             }
         }
         if ($('source')) $('source').disabled = on;

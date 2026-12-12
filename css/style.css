@@ -70,6 +70,7 @@ body {
 .batch-remove { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; line-height: 16px; padding: 0; border: none; border-radius: 3px; background: rgba(0,0,0,.55); color: #fff; font-size: 10px; cursor: pointer; }
 .batch-remove:hover { background: #c0392b; }
 #btnBatch[data-on="1"] { background: #4a7dff; color: #ffffff; border-color: #4a7dff; }
+#btnBatch[data-on="0"] { background: #2e9e5b; color: #ffffff; border-color: #2e9e5b; }
 
 .tab-bar { display: flex; gap: 0; padding: 0 14px; background: #1a1a20; border-bottom: 1px solid #3a3a48; margin-bottom: 14px; }
 .tab-btn { flex: 1; padding: 10px 0; background: transparent; border: none; color: #888; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; }

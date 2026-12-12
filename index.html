@@ -285,9 +285,10 @@
             <label style="margin:0;font-size:12px;color:#aaa;">图像缩放（图层像素）</label>
             <button id="btnImgResizeDefault" class="btn small" style="margin:0;padding:3px 10px;" title="启用后运行任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定">默认像素</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end;">
             <div><label style="font-size:11px;color:#888;">宽</label><input id="imgResizeWidth" type="number" value="1024" style="width:100%;"></div>
             <div><label style="font-size:11px;color:#888;">高</label><input id="imgResizeHeight" type="number" value="1024" style="width:100%;"></div>
+            <button id="btnImgResizeLock" class="btn small" style="margin:0;padding:3px 10px;white-space:nowrap;" title="激活后锁定宽高比，修改一侧自动换算另一侧">等比</button>
           </div>
         </div>
 
@@ -320,16 +321,17 @@
         <!-- 批量任务（仅高清/放大类工作流显示） -->
         <div id="batchArea" style="display:none;margin-top:10px;">
           <div class="wfdir-row" style="gap:6px;">
-            <button id="btnBatch" class="btn small" style="flex:0 0 auto;" title="开启后取图/回写不可用，改为批量处理本地图片">批量任务</button>
+            <button id="btnBatch" class="btn small" data-on="0" style="flex:0 0 auto;" title="开启后取图/回写不可用，改为批量处理本地图片">批量任务</button>
             <button id="btnPickBatchFiles" class="btn small" style="flex:1;display:none;" title="选择本地图片文件（可多选）">选择图片</button>
             <button id="btnPickBatchFolder" class="btn small" style="flex:1;display:none;" title="选择本地图片文件夹">选择文件夹</button>
             <button id="btnBatchClear" class="btn small" style="flex:0 0 auto;display:none;" title="清空已选图片">清空</button>
           </div>
           <div id="batchSizeRow" style="display:none;margin-top:8px;">
             <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">输出图片分辨率（宽×高）</label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end;">
               <div><label style="font-size:11px;color:#888;">输出宽</label><input id="batchOutWidth" type="number" min="1" value="1024" style="width:100%;"></div>
               <div><label style="font-size:11px;color:#888;">输出高</label><input id="batchOutHeight" type="number" min="1" value="1024" style="width:100%;"></div>
+              <button id="btnBatchResizeLock" class="btn small" style="margin:0;padding:3px 10px;white-space:nowrap;" title="激活后锁定宽高比，修改一侧自动换算另一侧">等比</button>
             </div>
           </div>
           <div id="batchList" style="display:none;margin-top:8px;"></div>
@@ -410,9 +412,10 @@
             <label style="margin:0;font-size:12px;color:#aaa;">图像缩放（图层像素）</label>
             <button id="btnLiveImgResizeDefault" class="btn small" style="margin:0;padding:3px 10px;" title="启用后运行任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定">默认像素</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end;">
             <div><label style="font-size:11px;color:#888;">宽</label><input id="liveImgResizeWidth" type="number" value="1024" style="width:100%;"></div>
             <div><label style="font-size:11px;color:#888;">高</label><input id="liveImgResizeHeight" type="number" value="1024" style="width:100%;"></div>
+            <button id="btnLiveImgResizeLock" class="btn small" style="margin:0;padding:3px 10px;white-space:nowrap;" title="激活后锁定宽高比，修改一侧自动换算另一侧">等比</button>
           </div>
         </div>
 
