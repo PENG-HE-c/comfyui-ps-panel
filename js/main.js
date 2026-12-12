@@ -616,6 +616,18 @@
         var el = $('progressStatus');
         if (el) el.textContent = txt || '';
     }
+    // 批量任务计数：图片总数 + 当前第几张；total<=0 时隐藏
+    function setBatchCounter(idx, total) {
+        var el = $('batchCounter');
+        if (!el) return;
+        if (total > 0) {
+            el.style.display = 'block';
+            el.textContent = '图片总数：' + total + '　正在完成第 ' + idx + ' 张';
+        } else {
+            el.style.display = 'none';
+            el.textContent = '';
+        }
+    }
 
     // ---------- 设置持久化（启动/面板打开时恢复上次配置，修改时自动保存） ----------
     var SETTINGS_KEY = 'comfyui-ps-settings';
@@ -3101,6 +3113,7 @@
             runBatch();
             return;
         }
+        setBatchCounter(0, 0);
         setBusy(true);
         runCore(tabHint, null).then(function () {
             setBusy(false);
@@ -3116,12 +3129,14 @@
         var ok = 0, fail = 0;
         state.cancelling = false;
         setBusy(true);
+        setBatchCounter(1, total);
         for (var i = 0; i < total; i++) {
             if (state.cancelling) { log('→ 批量任务已取消', 'err'); break; }
             var item = state.batch.files[i];
             var outDir = batchDir(item.file);
             var outName = 'PS AI ' + String(i + 1).padStart(3, '0') + '.png';
             var outPath = outDir + '/' + outName;
+            setBatchCounter(i + 1, total);
             log('==== 批量 ' + (i + 1) + '/' + total + '：' + batchBasename(item.file) + ' → ' + outName + ' ====', 'info');
             var passed = false;
             try {
@@ -3134,6 +3149,7 @@
         }
         log('→ 批量任务结束：成功 ' + ok + ' 张，失败 ' + fail + ' 张', fail ? 'err' : 'info');
         state.cancelling = false;
+        setBatchCounter(0, 0);
         setBusy(false);
         setProgress(0);
         setStatus('空闲');
