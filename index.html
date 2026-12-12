@@ -316,6 +316,17 @@
             </select>
           </div>
         </div>
+
+        <!-- 批量任务（仅高清/放大类工作流显示） -->
+        <div id="batchArea" style="display:none;margin-top:10px;">
+          <div class="wfdir-row" style="gap:6px;">
+            <button id="btnBatch" class="btn small" style="flex:0 0 auto;" title="开启后取图/回写不可用，改为批量处理本地图片">批量任务</button>
+            <button id="btnPickBatch" class="btn small" style="flex:1;display:none;" title="选择本地图片文件或图片文件夹">选取文件/文件夹</button>
+            <button id="btnBatchClear" class="btn small" style="flex:0 0 auto;display:none;" title="清空已选图片">清空</button>
+          </div>
+          <div id="batchList" style="display:none;margin-top:8px;"></div>
+          <div id="batchHint" style="display:none;margin-top:6px;font-size:11px;color:#888;line-height:1.6;">批量生成结果按「PS AI 001.png、PS AI 002.png…」保存回原图片所在文件夹，不写回 Photoshop。</div>
+        </div>
         <select id="overrideSel" style="display:none;">
           <option value="auto">自动</option>
         </select>

@@ -3,7 +3,7 @@
     'use strict';
 
     var $ = function (id) { return document.getElementById(id); };
-    var state = { uiTab: 'workflow', wfNameByTab: { workflow: null, livepaint: null }, wfDir: '', wfName: null, ctx: null, promptId: null, cancelling: false, lastPreview: null, resolutionNode: null, apiAbortController: null, imgResizeNodeByTab: { workflow: null, livepaint: null } };
+    var state = { uiTab: 'workflow', wfNameByTab: { workflow: null, livepaint: null }, wfDir: '', wfName: null, ctx: null, promptId: null, cancelling: false, lastPreview: null, resolutionNode: null, apiAbortController: null, imgResizeNodeByTab: { workflow: null, livepaint: null }, batch: { enabled: false, files: [] } };
 
     // ---------- 诊断日志：%APPDATA%\comfyui-ps-panel\diag.log（只在面板里才会出现的问题靠它定位） ----------
     var DIAG_FILE = '';
@@ -1028,6 +1028,9 @@
         } else if (maskState.targets.length) {
             log('→ 检测到遮罩输入 ' + maskState.targets.length + ' 处，已显示遮罩画笔', 'info');
         }
+
+        // 批量任务：仅本地工作流的高清/放大类工作流显示
+        updateBatchArea(ownerTab);
 
         // 重绘 / 洗图类工作流：显示“重绘幅度”，并回填该工作流自己的数值
         var dnArea = $('denoiseArea');
@@ -2905,6 +2908,123 @@
     } catch (e) {}
 
     // ---------- 运行主流程 ----------
+    // ---------- 批量任务（高清/放大类工作流） ----------
+    var BATCH_IMG_RE = /\.(png|jpe?g|webp|bmp|gif|tif|tiff|psd)$/i;
+
+    function batchBasename(p) { return String(p || '').split(/[\\/]/).pop(); }
+    function batchDir(p) { var d = String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).slice(0, -1).join('/'); return d || '.'; }
+
+    function batchListImages(dir, out) {
+        try {
+            var fs = require('fs');
+            var names = fs.readdirSync(dir);
+            names.forEach(function (n) {
+                var p = dir.replace(/[\\/]+$/, '') + '/' + n;
+                var st;
+                try { st = fs.statSync(p); } catch (e) { return; }
+                if (st.isDirectory()) { batchListImages(p, out); return; }
+                if (BATCH_IMG_RE.test(n)) out.push(p);
+            });
+        } catch (e) {}
+        return out;
+    }
+
+    function addBatchFiles(paths) {
+        var seen = {};
+        state.batch.files.forEach(function (f) { seen[f.file] = true; });
+        var added = 0;
+        (paths || []).forEach(function (p) {
+            p = String(p || '').trim();
+            if (!p || seen[p]) return;
+            if (!BATCH_IMG_RE.test(p)) return;
+            seen[p] = true;
+            var b64 = window.PS.fsReadB64(p);
+            state.batch.files.push({ file: p, b64: b64 });
+            added++;
+        });
+        if (added) log('→ 批量列表新增 ' + added + ' 张，共 ' + state.batch.files.length + ' 张', 'info');
+        renderBatchThumbs();
+    }
+
+    function renderBatchThumbs() {
+        var list = $('batchList');
+        if (!list) return;
+        list.innerHTML = '';
+        var files = state.batch.files;
+        $('batchHint').style.display = files.length ? 'block' : 'none';
+        if (!files.length) { list.style.display = 'none'; return; }
+        list.style.display = 'grid';
+        files.forEach(function (item, idx) {
+            var box = document.createElement('div');
+            box.className = 'batch-item';
+            var thumb = item.b64 ? 'data:image/png;base64,' + item.b64
+                : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+            box.innerHTML =
+                '<img src="' + thumb + '" alt="">' +
+                '<div class="batch-name">' + (idx + 1) + '. ' + batchBasename(item.file) + '</div>' +
+                '<button class="batch-remove" title="移除">✕</button>';
+            box.querySelector('.batch-remove').onclick = function () {
+                state.batch.files.splice(idx, 1);
+                renderBatchThumbs();
+            };
+            list.appendChild(box);
+        });
+    }
+
+    function applyBatchUI() {
+        var on = !!state.batch.enabled;
+        var pickBtn = $('btnPickBatch'), clearBtn = $('btnBatchClear'), batchBtn = $('btnBatch');
+        if (pickBtn) pickBtn.style.display = on ? 'flex' : 'none';
+        if (clearBtn) clearBtn.style.display = on ? 'flex' : 'none';
+        if (batchBtn) {
+            batchBtn.setAttribute('data-on', on ? '1' : '0');
+            batchBtn.textContent = on ? '● 批量任务（已开）' : '批量任务';
+        }
+        if ($('source')) $('source').disabled = on;
+        if ($('importMode')) $('importMode').disabled = on;
+        renderBatchThumbs();
+    }
+
+    function updateBatchArea(ownerTab) {
+        var show = (ownerTab || activeTabName()) === 'workflow' && isNoMaskWorkflow(state.wfName);
+        var area = $('batchArea');
+        if (area) area.style.display = show ? 'block' : 'none';
+        if (!show) state.batch.enabled = false;
+        applyBatchUI();
+    }
+
+    $('btnBatch').onclick = function () {
+        state.batch.enabled = !state.batch.enabled;
+        if (!state.batch.enabled) {
+            log('→ 已关闭批量任务，恢复取图/回写', 'info');
+        } else {
+            log('→ 已开启批量任务：请选择本地图片文件或文件夹', 'info');
+        }
+        applyBatchUI();
+    };
+
+    $('btnPickBatch').onclick = async function () {
+        try {
+            var res = await psCmd('pick_batch');
+            if (!res) return;
+            if (res.indexOf('files|') === 0) {
+                addBatchFiles(res.slice(6).split('|').filter(Boolean));
+            } else {
+                var m = /^(file|folder)\|(.*)$/.exec(res);
+                if (m && m[1] === 'file') addBatchFiles([m[2]]);
+                else if (m && m[1] === 'folder') addBatchFiles(batchListImages(m[2], []));
+            }
+        } catch (e) {
+            log('选择批量图片失败：' + (e && e.message ? e.message : e), 'err');
+        }
+    };
+
+    $('btnBatchClear').onclick = function () {
+        state.batch.files = [];
+        renderBatchThumbs();
+        log('→ 已清空批量图片列表', 'info');
+    };
+
     $('btnRun').onclick = function () {
         run();
     };
@@ -2933,6 +3053,51 @@
     }
 
     function run(tabHint) {
+        // 批量任务分流：逐张处理本地图片，结果回存原目录，不写回 Photoshop（仅本地工作流标签页）
+        if (state.batch.enabled && activeTabName() === 'workflow') {
+            if (!state.batch.files.length) { log('批量任务已开启，但还没有选择图片', 'err'); return; }
+            runBatch();
+            return;
+        }
+        setBusy(true);
+        runCore(tabHint, null).then(function () {
+            setBusy(false);
+            setProgress(0);
+            setStatus('空闲');
+        }).catch(function () {
+            setBusy(false);
+        });
+    }
+
+    async function runBatch() {
+        var total = state.batch.files.length;
+        var ok = 0, fail = 0;
+        state.cancelling = false;
+        setBusy(true);
+        for (var i = 0; i < total; i++) {
+            if (state.cancelling) { log('→ 批量任务已取消', 'err'); break; }
+            var item = state.batch.files[i];
+            var outDir = batchDir(item.file);
+            var outName = 'PS AI ' + String(i + 1).padStart(3, '0') + '.png';
+            var outPath = outDir + '/' + outName;
+            log('==== 批量 ' + (i + 1) + '/' + total + '：' + batchBasename(item.file) + ' → ' + outName + ' ====', 'info');
+            var passed = false;
+            try {
+                passed = await runCore(null, { file: item.file, b64: item.b64, outPath: outPath });
+            } catch (e) {
+                log('✗ ' + (e && e.message ? e.message : e), 'err');
+                passed = false;
+            }
+            if (passed) ok++; else fail++;
+        }
+        log('→ 批量任务结束：成功 ' + ok + ' 张，失败 ' + fail + ' 张', fail ? 'err' : 'info');
+        setBusy(false);
+        setProgress(0);
+        setStatus('空闲');
+    }
+
+    async function runCore(tabHint, batchInput) {
+        var batchMode = !!(batchInput && batchInput.file);
         var server = getServer();
         var source = $('source').value;
         var importMode = $('importMode').value;
@@ -2940,19 +3105,17 @@
         // 实时绘画标签页：强制使用活动图层取图
         // 标签页由调用方明确传入（实时联动固定 livepaint），避免界面状态与运行上下文错位
         var activeTab = tabHint || activeTabName();
-        if (activeTab === 'livepaint') {
+        if (activeTab === 'livepaint' && !batchMode) {
             source = 'active_layer';
         }
 
-        if (!state.ctx) { log('请先在左侧选择一个内置工作流', 'err'); return; }
-        setBusy(true);
+        if (!state.ctx) { log('请先在左侧选择一个内置工作流', 'err'); return false; }
         state.promptId = null;
         state.cancelling = false;
         setProgress(3);
         setStatus('准备中…');
 
-        (async function () {
-            try {
+        try {
                 // 0. 解析可用地址并检测服务（地址不对就按日志/常见端口重新检索）
                 log('→ 连接 ComfyUI …', 'info');
                 server = await window.ComfyUI.resolve(server).catch(function () {
@@ -2983,12 +3146,21 @@
                 if (!tempPath) throw new Error('取不到 PS 临时目录');
                 log('✓ PS 在线（临时目录 ' + tempPath + '）', 'ok');
 
-                // 2. 从 PS 捕获（文生图模式跳过）
+                // 2. 取主图（批量模式直接读本地文件；否则从 PS 捕获，文生图模式跳过）
                 var stamp = Date.now();
                 var upName = '';
                 var saved = '';
+                var b64 = '';
                 state.captureOffset = { x: null, y: null, w: null, h: null };
-                if (source !== 'none') {
+                if (batchMode) {
+                    b64 = batchInput.b64 || window.PS.fsReadB64(batchInput.file);
+                    if (!b64) throw new Error('读取批量图片失败：' + batchInput.file);
+                    upName = 'ps_batch_' + stamp + '_' + Math.random().toString(36).slice(2, 8) + '.png';
+                    log('→ 上传批量图片：' + batchBasename(batchInput.file), 'info');
+                    saved = await window.ComfyUI.uploadImage(server, b64, upName);
+                    if (!saved) throw new Error('上传图片失败');
+                    log('✓ 已上传 ' + saved, 'ok');
+                } else if (source !== 'none') {
                     var inFile = tempPath + '/ps_in_' + stamp + '.jpg';
                     log('→ 从 PS 捕获（' + source + '）…', 'info');
                     var keepSel = (source === 'selected_area' && importMode === 'paste_in_place') ? true : false;
@@ -3004,7 +3176,7 @@
 
                     // 3. 读取为 base64 并上传
                     if (!window.PS.fsAvailable()) { throw new Error('面板无法读写本地文件（需支持 Node fs 或 cep.fs）'); }
-                    var b64 = window.PS.fsReadB64(inFile);
+                    b64 = window.PS.fsReadB64(inFile);
                     if (!b64) throw new Error('读取捕获文件失败');
                     upName = 'ps_capture_' + stamp + '.png';
                     log('→ 上传到 ComfyUI …', 'info');
@@ -3345,17 +3517,23 @@
                         }
                     } else {
                         // 取消“默认像素”时节点必须参与运算：直接使用当前标签页输入框里的宽高；
-                        // 输入框为空/无效时才回读 PS 画布尺寸兜底
+                        // 输入框为空/无效时才兜底：批量模式优先取输入图尺寸，否则回读 PS 画布尺寸
                         var rsSize = getResizeSize();
                         if (!(rsSize.w > 0) || !(rsSize.h > 0)) {
-                            try {
-                                var sizeStr = await psCmd('doc_size');
-                                var docSize = parseDocSize(sizeStr);
-                                if (docSize) {
-                                    rsSize = docSize;
-                                    setResizeSize(docSize.w, docSize.h, resizeTabKey);
-                                }
-                            } catch (e) {}
+                            var fbSize = null;
+                            if (batchMode && b64) {
+                                try { fbSize = await imageSizeOfB64(b64); } catch (e) {}
+                            }
+                            if (!fbSize) {
+                                try {
+                                    var sizeStr = await psCmd('doc_size');
+                                    fbSize = parseDocSize(sizeStr);
+                                } catch (e) {}
+                            }
+                            if (fbSize) {
+                                rsSize = fbSize;
+                                setResizeSize(rsSize.w, rsSize.h, resizeTabKey);
+                            }
                         }
                         var rsNode = workflow[resizeNodeId];
                         rsNode.inputs.width = rsSize.w;
@@ -3570,7 +3748,16 @@
                         if (b64) results.push({ nodeId: 'fs', base64: b64, filename: fp.split(/[\\/]/).pop() });
                     });
                 }
-                if (!results.length) { log('⚠ 仍未取到结果图像（请检查 ComfyUI 输出目录）', 'err'); return; }
+                if (batchMode) {
+                    var br = results[0];
+                    if (!br || !br.base64) throw new Error('未取到批量结果图像');
+                    if (!window.PS.fsWriteB64(batchInput.outPath, br.base64)) throw new Error('写入结果失败：' + batchInput.outPath);
+                    log('✓ 已保存：' + batchInput.outPath, 'ok');
+                    if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
+                    setProgress(100);
+                    return true;
+                }
+                if (!results.length) { log('⚠ 仍未取到结果图像（请检查 ComfyUI 输出目录）', 'err'); return false; }
                 for (var i = 0; i < results.length; i++) {
                     var r = results[i];
                     var isVideo = r.type === 'video' || /\.(webm|mp4|mov|avi|mkv|webp|gif)$/i.test(r.filename || '');
@@ -3623,9 +3810,7 @@
                 state.cancelling = false;
                 setProgress(0);
                 setStatus('空闲');
-                setBusy(false);
             }
-        })();
     }
 
     // 忙碌状态：运行中禁用”运行”、启用”取消”；空闲反之
@@ -3905,12 +4090,15 @@
                 state.savedLocalConfig = {
                     source: $('source').value,
                     refImages: state.refImages ? state.refImages.slice() : [],
-                    refVideos: state.refVideos ? state.refVideos.slice() : []
+                    refVideos: state.refVideos ? state.refVideos.slice() : [],
+                    batch: { enabled: state.batch.enabled, files: state.batch.files.slice() }
                 };
                 // 设置实时绘画自己的配置（强制从活动图层取图，不使用参考图/视频）
                 $('source').value = 'active_layer';
                 state.refImages = [];
                 state.refVideos = [];
+                state.batch.enabled = false;
+                applyBatchUI();
                 // 实时绘画默认取消随机种子
                 if ($('randomSeed')) $('randomSeed').checked = false;
                 // 实时绘画提示词：首次进入填工作流默认值，之后切换标签页保留已输入内容
@@ -3921,6 +4109,7 @@
                 $('source').value = state.savedLocalConfig.source;
                 state.refImages = state.savedLocalConfig.refImages.slice();
                 state.refVideos = state.savedLocalConfig.refVideos.slice();
+                var savedBatch = state.savedLocalConfig.batch || null;
                 // 切换到其他标签页时自动勾选随机种子
                 if ($('randomSeed')) $('randomSeed').checked = true;
                 state.savedLocalConfig = null;
@@ -3933,6 +4122,11 @@
                     selectWorkflow($('wfSel').value, 'workflow');
                 } finally {
                     state.suppressPromptReset = false;
+                }
+                if (savedBatch) {
+                    state.batch.enabled = savedBatch.enabled;
+                    state.batch.files = savedBatch.files.slice();
+                    applyBatchUI();
                 }
             }
 
