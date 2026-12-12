@@ -2993,8 +2993,10 @@
 
     function applyBatchUI() {
         var on = !!state.batch.enabled;
-        var pickBtn = $('btnPickBatch'), clearBtn = $('btnBatchClear'), batchBtn = $('btnBatch');
-        if (pickBtn) pickBtn.style.display = on ? 'flex' : 'none';
+        var pickFiles = $('btnPickBatchFiles'), pickFolder = $('btnPickBatchFolder');
+        var clearBtn = $('btnBatchClear'), batchBtn = $('btnBatch');
+        if (pickFiles) pickFiles.style.display = on ? 'flex' : 'none';
+        if (pickFolder) pickFolder.style.display = on ? 'flex' : 'none';
         if (clearBtn) clearBtn.style.display = on ? 'flex' : 'none';
         if (batchBtn) {
             batchBtn.setAttribute('data-on', on ? '1' : '0');
@@ -3057,17 +3059,28 @@
         applyBatchUI();
     };
 
-    $('btnPickBatch').onclick = async function () {
+    function handleBatchPick(res) {
+        if (!res) return;
+        if (res.indexOf('files|') === 0) {
+            addBatchFiles(res.slice(6).split('|').filter(Boolean));
+        } else {
+            var m = /^(file|folder)\|(.*)$/.exec(res);
+            if (m && m[1] === 'file') addBatchFiles([m[2]]);
+            else if (m && m[1] === 'folder') addBatchFiles(batchListImages(m[2], []));
+        }
+    }
+
+    $('btnPickBatchFiles').onclick = async function () {
         try {
-            var res = await psCmd('pick_batch');
-            if (!res) return;
-            if (res.indexOf('files|') === 0) {
-                addBatchFiles(res.slice(6).split('|').filter(Boolean));
-            } else {
-                var m = /^(file|folder)\|(.*)$/.exec(res);
-                if (m && m[1] === 'file') addBatchFiles([m[2]]);
-                else if (m && m[1] === 'folder') addBatchFiles(batchListImages(m[2], []));
-            }
+            handleBatchPick(await psCmd('pick_batch_files'));
+        } catch (e) {
+            log('选择批量图片失败：' + (e && e.message ? e.message : e), 'err');
+        }
+    };
+
+    $('btnPickBatchFolder').onclick = async function () {
+        try {
+            handleBatchPick(await psCmd('pick_batch_folder'));
         } catch (e) {
             log('选择批量图片失败：' + (e && e.message ? e.message : e), 'err');
         }

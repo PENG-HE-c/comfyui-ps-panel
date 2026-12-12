@@ -14,7 +14,9 @@ function psDispatch(cmd, a, b, c, d, e, f, g) {
         if (cmd === 'import')   return psImport(a, b, c, d, e, f, g);
         if (cmd === 'exists')   return File(a).exists ? 'OK::1' : 'OK::0';
         if (cmd === 'pick_file') return psPickFile();
-        if (cmd === 'pick_batch') return psPickBatch();
+        if (cmd === 'pick_batch') return psPickBatchFiles();
+        if (cmd === 'pick_batch_files') return psPickBatchFiles();
+        if (cmd === 'pick_batch_folder') return psPickBatchFolder();
         if (cmd === 'pick_video') return psPickVideo();
         if (cmd === 'pick_avatar') return psPickAvatar();
         if (cmd === 'new_layer') return psNewLayer(a);
@@ -112,49 +114,29 @@ function psPickFile() {
     return 'ERROR::已取消';
 }
 
-// 批量任务：选择图片文件（可多选）或图片文件夹，返回 kind|path（多个文件以 | 分隔）
-function psPickBatch() {
+// 批量任务：直接弹出系统文件选择框（支持多选），返回 files|p1|p2（单选为 file|path）
+function psPickBatchFiles() {
     var oldDialogs = app.displayDialogs;
     try { app.displayDialogs = DialogModes.ALL; } catch (e) {}
-    var dlg = new Window('dialog', '选择批量图片来源');
-    dlg.orientation = 'column';
-    dlg.alignChildren = ['left', 'top'];
-    var picked = null;
-
-    var btnFile = dlg.add('button', undefined, '选择图片文件…');
-    var btnFolder = dlg.add('button', undefined, '选择文件夹…');
-    var btnCancel = dlg.add('button', undefined, '取消');
-
-    btnFile.onClick = function () {
-        var f = File.openDialog('选择图片文件', 'Image Files:*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.psd', true);
-        if (f) { picked = f; dlg.close(); }
-    };
-    btnFolder.onClick = function () {
-        var d = Folder.selectDialog('选择图片文件夹');
-        if (d) { picked = d; dlg.close(); }
-    };
-    btnCancel.onClick = function () { dlg.close(); };
-
-    dlg.show();
-    if (!picked) {
-        try { app.displayDialogs = oldDialogs; } catch (e) {}
-        return 'ERROR::已取消';
-    }
-
-    var ret;
-    if (picked instanceof Folder) {
-        ret = 'OK::folder|' + picked.fsName.replace(/\\/g, '/');
-    } else if (picked instanceof Array) {
-        var arr = [];
-        for (var i = 0; i < picked.length; i++) {
-            arr.push(picked[i].fsName.replace(/\\/g, '/'));
-        }
-        ret = 'OK::files|' + arr.join('|');
-    } else {
-        ret = 'OK::file|' + picked.fsName.replace(/\\/g, '/');
-    }
+    var f = File.openDialog('选择图片文件', 'Image Files:*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.psd', true);
     try { app.displayDialogs = oldDialogs; } catch (e) {}
-    return ret;
+    if (!f) return 'ERROR::已取消';
+    if (f instanceof Array) {
+        var arr = [];
+        for (var i = 0; i < f.length; i++) arr.push(f[i].fsName.replace(/\\/g, '/'));
+        return 'OK::files|' + arr.join('|');
+    }
+    return 'OK::file|' + f.fsName.replace(/\\/g, '/');
+}
+
+// 批量任务：直接弹出系统文件夹选择框，返回 folder|path
+function psPickBatchFolder() {
+    var oldDialogs = app.displayDialogs;
+    try { app.displayDialogs = DialogModes.ALL; } catch (e) {}
+    var d = Folder.selectDialog('选择图片文件夹');
+    try { app.displayDialogs = oldDialogs; } catch (e) {}
+    if (!d) return 'ERROR::已取消';
+    return 'OK::folder|' + d.fsName.replace(/\\/g, '/');
 }
 
 // 让用户选择一个视频文件，返回文件路径
