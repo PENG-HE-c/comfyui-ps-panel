@@ -107,7 +107,7 @@
     // “默认像素”：按标签页分别锁定，锁定后运行任务时忽略工作流中的 ImageResize 节点
     var resizeLocked = { workflow: false, livepaint: false };
     // “等比缩放”：按标签页分别锁定宽高比，ratioVal 记录宽/高比值
-    var ratioLock = { workflow: false, livepaint: false, batch: false };
+    var ratioLock = { workflow: true, livepaint: true, batch: true };
     var ratioVal = { workflow: 1, livepaint: 1, batch: 1 };
 
     // 当前标签页：以“此刻实际显示的面板”为第一优先（#tab-livepaint / #tab-workflow），
@@ -4065,6 +4065,12 @@
     // 启动：恢复上次配置 -> 重扫工作流 -> 应用下拉类设置 -> 就绪
     bindAutosave();
     restoreSettings();
+    // 等比锁定默认开启：按当前已回填的宽高记录基准比值并应用按钮高亮
+    ['workflow', 'livepaint', 'batch'].forEach(function (t) {
+        var s = readRatioWH(t);
+        if (s.w > 0 && s.h > 0) ratioVal[t] = s.w / s.h;
+        applyRatioLockUI(t);
+    });
     checkComfyStatus();
     loadWorkflowList();
 
