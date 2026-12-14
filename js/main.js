@@ -106,6 +106,8 @@
     // ---------- 图像缩放宽高（本地工作流 / 实时绘画 两套输入框联动） ----------
     // “默认像素”：按标签页分别锁定，锁定后运行任务时忽略工作流中的 ImageResize 节点
     var resizeLocked = { workflow: false, livepaint: false };
+    // 批量任务「默认像素」：锁定后批量运行忽略工作流中的 ImageResize 节点
+    var batchResizeDefault = false;
     // “等比缩放”：按标签页分别锁定宽高比，ratioVal 记录宽/高比值
     var ratioLock = { workflow: true, livepaint: true, batch: true };
     var ratioVal = { workflow: 1, livepaint: 1, batch: 1 };
@@ -209,6 +211,53 @@
                 var size = parseDocSize(s);
                 if (size) setResizeSize(size.w, size.h, tab);
             }).catch(function () {});
+        }
+    }
+    // 批量任务「默认像素」状态：以按钮上的 data-locked 为准，保证所见即所行
+    function batchResizeIsLocked() {
+        var btn = $('btnBatchResizeDefault');
+        if (btn && btn.getAttribute('data-locked') !== null) {
+            return btn.getAttribute('data-locked') === '1';
+        }
+        return batchResizeDefault;
+    }
+    function applyBatchDefaultUI() {
+        var locked = !!batchResizeDefault;
+        var btn = $('btnBatchResizeDefault');
+        if (btn) {
+            btn.setAttribute('data-locked', locked ? '1' : '0');
+            if (locked) {
+                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('color', '#ffffff', 'important');
+                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.title = '已启用：批量任务图像缩放节点不参与运算（连线直通原图），宽高已锁定（再次点击恢复）';
+            } else {
+                btn.style.removeProperty('background');
+                btn.style.removeProperty('color');
+                btn.style.removeProperty('border-color');
+                btn.title = '启用后批量任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定';
+            }
+        }
+        [['batchOutWidth'], ['batchOutHeight']].forEach(function (id) {
+            var el = $(id[0]);
+            if (!el) return;
+            el.readOnly = locked;
+            if (locked) {
+                el.style.setProperty('color', currentThemeColors.textDim, 'important');
+                el.style.setProperty('cursor', 'not-allowed', 'important');
+            } else {
+                el.style.removeProperty('color');
+                el.style.removeProperty('cursor');
+            }
+        });
+    }
+    function toggleBatchResizeDefault() {
+        batchResizeDefault = !batchResizeDefault;
+        applyBatchDefaultUI();
+        if (batchResizeDefault) {
+            log('→ 批量任务：已启用默认像素，图像缩放节点将不参与运算', 'info');
+        } else {
+            log('→ 批量任务：已恢复按批量输出分辨率缩放', 'info');
         }
     }
     function getResizeSize() {
@@ -2045,6 +2094,9 @@
     $('btnBatchResizeLock').onclick = function () {
         toggleRatioLock('batch');
     };
+    $('btnBatchResizeDefault').onclick = function () {
+        toggleBatchResizeDefault();
+    };
 
     // 手动修改图像缩放宽高后，同步调整 PS 画布尺寸（以画布中点为原点）
     function syncCanvasFromInputs(wId, hId) {
@@ -3634,6 +3686,7 @@
                     '，uiTab=' + state.uiTab +
                     '，默认像素(本地工作流)=' + (resizeIsLocked('workflow') ? '开' : '关') +
                     '，默认像素(实时绘画)=' + (resizeIsLocked('livepaint') ? '开' : '关') +
+                    '，默认像素(批量)=' + (batchResizeIsLocked() ? '开' : '关') +
                     '，提交工作流=' + (state.wfName || '-'), 'info');
                 state.imgResizeNodeByTab = state.imgResizeNodeByTab || { workflow: null, livepaint: null };
                 var resizeNodeId = state.imgResizeNodeByTab[resizeTabKey];
@@ -3664,17 +3717,26 @@
                 }
                 if (resizeNodeId && workflow[resizeNodeId]) {
                     if (batchMode) {
-                        // 批量模式：忽略“默认像素”与普通缩放控件，直接使用批量输出分辨率
-                        var bSize = getBatchResizeSize();
-                        if (!(bSize.w > 0) || !(bSize.h > 0)) {
-                            var fbSize = null;
-                            if (b64) { try { fbSize = await imageSizeOfB64(b64); } catch (e) {} }
-                            if (fbSize) bSize = fbSize;
+                        // 批量模式：启用「默认像素」则旁路图像缩放节点，否则直接写入批量输出分辨率
+                        if (batchResizeIsLocked()) {
+                            var bpB = bypassResizeNode(workflow, resizeNodeId);
+                            if (bpB.ok) {
+                                log('→ 已启用默认像素（批量任务）：图像缩放节点 ' + resizeNodeId + ' 不参与运算（' + bpB.count + ' 处连线直通原图）', 'info');
+                            } else {
+                                log('⚠ 批量图像缩放节点无法旁路（' + bpB.reason + '），本次沿用工作流原有尺寸', 'warn');
+                            }
+                        } else {
+                            var bSize = getBatchResizeSize();
+                            if (!(bSize.w > 0) || !(bSize.h > 0)) {
+                                var fbSize = null;
+                                if (b64) { try { fbSize = await imageSizeOfB64(b64); } catch (e) {} }
+                                if (fbSize) bSize = fbSize;
+                            }
+                            var rsNode = workflow[resizeNodeId];
+                            rsNode.inputs.width = bSize.w;
+                            rsNode.inputs.height = bSize.h;
+                            log('→ 批量输出分辨率写入节点 ' + resizeNodeId + '（' + bSize.w + 'x' + bSize.h + '）', 'info');
                         }
-                        var rsNode = workflow[resizeNodeId];
-                        rsNode.inputs.width = bSize.w;
-                        rsNode.inputs.height = bSize.h;
-                        log('→ 批量输出分辨率写入节点 ' + resizeNodeId + '（' + bSize.w + 'x' + bSize.h + '）', 'info');
                     } else if (resizeIsLocked(resizeTabKey)) {
                         var bp = bypassResizeNode(workflow, resizeNodeId);
                         if (bp.ok) {

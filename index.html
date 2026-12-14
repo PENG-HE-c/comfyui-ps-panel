@@ -328,10 +328,11 @@
           </div>
           <div id="batchSizeRow" style="display:none;margin-top:8px;">
             <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">输出图片分辨率（宽×高）</label>
-            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end;">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:end;">
               <div><label style="font-size:11px;color:#888;">输出宽</label><input id="batchOutWidth" type="number" min="1" value="1024" style="width:100%;"></div>
               <div><label style="font-size:11px;color:#888;">输出高</label><input id="batchOutHeight" type="number" min="1" value="1024" style="width:100%;"></div>
               <button id="btnBatchResizeLock" class="btn small" data-on="1" style="margin:0;padding:3px 10px;white-space:nowrap;" title="激活后锁定宽高比，修改一侧自动换算另一侧">等比</button>
+              <button id="btnBatchResizeDefault" class="btn small" data-locked="0" style="margin:0;padding:3px 10px;white-space:nowrap;" title="启用后批量任务将旁路工作流中的图像缩放节点，使其不参与运算，宽高锁定">默认像素</button>
             </div>
           </div>
           <div id="batchList" style="display:none;margin-top:8px;"></div>
