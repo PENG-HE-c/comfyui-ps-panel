@@ -3273,14 +3273,16 @@
     }
 
     async function runBatch() {
-        var total = state.batch.files.length;
+        var snapshot = state.batch.files.slice();
+        var total = snapshot.length;
         var ok = 0, fail = 0;
+        var failed = [];
         state.cancelling = false;
         setBusy(true);
         setBatchCounter(1, total);
         for (var i = 0; i < total; i++) {
             if (state.cancelling) { log('→ 批量任务已取消', 'err'); break; }
-            var item = state.batch.files[i];
+            var item = snapshot[i];
             var outDir = batchDir(item.file);
             var outName = 'PS AI ' + String(i + 1).padStart(3, '0') + '.png';
             var outPath = outDir + '/' + outName;
@@ -3293,10 +3295,25 @@
                 log('✗ ' + (e && e.message ? e.message : e), 'err');
                 passed = false;
             }
-            if (passed) ok++; else fail++;
+            if (passed) ok++; else { fail++; failed.push(item); }
         }
         log('→ 批量任务结束：成功 ' + ok + ' 张，失败 ' + fail + ' 张', fail ? 'err' : 'info');
+        var wasCancelled = state.cancelling;
         state.cancelling = false;
+        if (wasCancelled) {
+            // 中途取消：保留全部已选图片，便于直接重试
+            log('→ 已取消，保留全部所选图片', 'info');
+        } else if (failed.length === 0) {
+            // 全部成功：清空所选图片与缩略图
+            state.batch.files = [];
+            renderBatchThumbs();
+            log('→ 全部成功，批量图片已自动清空', 'info');
+        } else {
+            // 部分失败：移除已成功的，保留失败项以便重试
+            state.batch.files = failed;
+            renderBatchThumbs();
+            log('→ 已移除成功图片，保留失败图片 ' + failed.length + ' 张可重试', 'info');
+        }
         setBatchCounter(0, 0);
         setBusy(false);
         setProgress(0);
