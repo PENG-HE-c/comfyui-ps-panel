@@ -3,7 +3,7 @@
     'use strict';
 
     var $ = function (id) { return document.getElementById(id); };
-    var state = { uiTab: 'workflow', wfNameByTab: { workflow: null, livepaint: null }, wfDir: '', wfName: null, ctx: null, promptId: null, cancelling: false, lastPreview: null, resolutionNode: null, apiAbortController: null, imgResizeNodeByTab: { workflow: null, livepaint: null }, batch: { enabled: false, files: [] } };
+    var state = { uiTab: 'workflow', wfNameByTab: { workflow: null, livepaint: null }, wfDir: '', wfName: null, ctx: null, promptId: null, cancelling: false, lastPreview: null, resolutionNode: null, apiAbortController: null, imgResizeNodeByTab: { workflow: null, livepaint: null }, genBatchTargets: [], genBatchWf: null, batch: { enabled: false, files: [] } };
 
     // ---------- 诊断日志：%APPDATA%\comfyui-ps-panel\diag.log（只在面板里才会出现的问题靠它定位） ----------
     var DIAG_FILE = '';
@@ -1128,6 +1128,97 @@
         return Math.min(1, Math.max(0, Math.round(v * 100) / 100));
     }
 
+    // ---------- 生成批次（RepeatLatentBatch / batch_size 等） ----------
+    function genBatchStoreKey(name) { return 'comfyui-gen-batch:' + (name || ''); }
+    function setGenBatchUI(v) {
+        var n = $('genBatchCount');
+        if (!n) return;
+        var val = parseInt(v, 10);
+        if (!isFinite(val) || val < 1) val = 1;
+        n.value = Math.min(999, val);
+    }
+    function readGenBatchUI() {
+        var n = $('genBatchCount');
+        var v = parseInt(n && n.value, 10);
+        if (!isFinite(v) || v < 1) v = 1;
+        return Math.min(999, v);
+    }
+    function nodeDisplayTitle(node) {
+        if (!node) return '';
+        return String((node._meta && node._meta.title) || node.title || '');
+    }
+    // 若批次参数被连线到 Primitive/数值节点，沿连线找到真正可写的数值字段
+    function resolveBatchNumberInput(api, nodeId, key) {
+        var node = api[nodeId];
+        if (!node || !node.inputs) return null;
+        var raw = node.inputs[key];
+        if (typeof raw === 'number' && isFinite(raw)) {
+            return { nodeId: String(nodeId), key: key, value: raw, direct: true };
+        }
+        if (Array.isArray(raw) && raw.length >= 2) {
+            var srcId = String(raw[0]);
+            var src = api[srcId];
+            if (!src || !src.inputs) return null;
+            var si = src.inputs;
+            var prefer = ['value', 'int', 'number', 'batch_size', 'amount', 'count', 'val'];
+            var srcKey = null;
+            for (var i = 0; i < prefer.length; i++) {
+                if (typeof si[prefer[i]] === 'number' && isFinite(si[prefer[i]])) { srcKey = prefer[i]; break; }
+            }
+            if (!srcKey) {
+                Object.keys(si).forEach(function (k) {
+                    if (!srcKey && typeof si[k] === 'number' && isFinite(si[k])) srcKey = k;
+                });
+            }
+            if (srcKey) {
+                return { nodeId: srcId, key: srcKey, value: si[srcKey], direct: false, via: String(nodeId), viaKey: key };
+            }
+        }
+        return null;
+    }
+    // 只识别“生成数量 / Latent 批次”节点，避免把分块、图像列表合并等节点误判为批次
+    function findBatchCountTargets(api) {
+        var out = [];
+        Object.keys(api || {}).forEach(function (id) {
+            var node = api[id];
+            if (!node || !node.inputs) return;
+            var cls = String(node.class_type || '');
+            var title = nodeDisplayTitle(node);
+            var hay = (cls + ' ' + title).toLowerCase();
+            var ins = node.inputs;
+            var key = null, score = 0;
+
+            if (/^RepeatLatentBatch$/i.test(cls) || /repeat.*latent.*batch|复制.*latent.*批次|复制.*潜空间.*批次/.test(hay)) {
+                key = ['amount', 'batch_size', 'count', 'num_batches'].filter(function (k) { return k in ins; })[0] || null;
+                score = 100;
+            } else if (/CR Latent Batch Size/i.test(cls) || /latent batch size|潜空间批次大小|latent.*批次大小/.test(hay)) {
+                key = ['batch_size', 'amount', 'count'].filter(function (k) { return k in ins; })[0] || null;
+                score = 90;
+            } else if (/^Empty[A-Za-z0-9_]*Latent(Image)?$/i.test(cls) && 'batch_size' in ins) {
+                key = 'batch_size';
+                score = 70;
+            } else if (/latent/i.test(hay) && /batch|批次/.test(hay)) {
+                key = ['batch_size', 'amount', 'batch_count', 'num_batches', 'count'].filter(function (k) { return k in ins; })[0] || null;
+                score = 60;
+            } else if (/生成批次|批次数量|批次大小|批量大小/.test(title) && /batch|amount|count|num/i.test(Object.keys(ins).join(' '))) {
+                key = ['batch_size', 'amount', 'batch_count', 'num_batches', 'count'].filter(function (k) { return k in ins; })[0] || null;
+                score = 50;
+            }
+            if (!key) return;
+            var target = resolveBatchNumberInput(api, id, key);
+            if (!target) return;
+            target.cls = cls;
+            target.title = title;
+            target.score = score;
+            out.push(target);
+        });
+        out.sort(function (a, b) {
+            if (b.score !== a.score) return b.score - a.score;
+            return String(a.nodeId).localeCompare(String(b.nodeId));
+        });
+        return out;
+    }
+
     // 高清 / 放大类工作流不需要遮罩画笔：按工作流名关键词判断
     function isNoMaskWorkflow(name) {
         return /高清|放大/.test(String(name || ''));
@@ -1191,6 +1282,27 @@
                 ' = ' + dnFirst.value + '），已显示「重绘幅度」', 'info');
         } else if (isDenoiseWorkflow(name) && ownerTab !== 'livepaint') {
             log('⚠ 该工作流未找到降噪（denoise）参数，已隐藏「重绘幅度」', 'warn');
+        }
+
+        // 生成批次：仅本地工作流，检测 RepeatLatentBatch / batch_size 等节点
+        var gbArea = $('genBatchArea');
+        var gbTargets = ownerTab === 'livepaint' ? [] : findBatchCountTargets(ctx.api);
+        state.genBatchTargets = gbTargets;
+        state.genBatchWf = name;
+        if (gbArea) gbArea.style.display = gbTargets.length ? 'block' : 'none';
+        if (gbTargets.length) {
+            var gbFirst = gbTargets[0];
+            var savedBatch = null;
+            try { savedBatch = localStorage.getItem(genBatchStoreKey(name)); } catch (eGb) {}
+            setGenBatchUI((savedBatch === null || savedBatch === '') ? gbFirst.value : savedBatch);
+            var gbInfo = $('genBatchNodeInfo');
+            if (gbInfo) {
+                gbInfo.textContent = '节点 ' + gbFirst.nodeId + '（' + (gbFirst.cls || gbFirst.key) + '）';
+                gbInfo.title = '生成批次写入节点 ' + gbFirst.nodeId + ' 的 ' + gbFirst.key +
+                    (gbFirst.direct ? '' : '（由节点 ' + gbFirst.via + ' 的 ' + gbFirst.viaKey + ' 连线指向）');
+            }
+            log('→ 检测到生成批次参数（节点 ' + gbFirst.nodeId + ' ' + (gbFirst.cls || '') + '.' + gbFirst.key +
+                ' = ' + gbFirst.value + '），已显示「生成批次」', 'info');
         }
 
         // 填充“替换图片节点”下拉
@@ -2097,6 +2209,16 @@
     $('btnBatchResizeDefault').onclick = function () {
         toggleBatchResizeDefault();
     };
+    (function bindGenBatchPersist() {
+        var input = $('genBatchCount');
+        if (!input) return;
+        input.addEventListener('change', function () {
+            var val = readGenBatchUI();
+            setGenBatchUI(val);
+            var wfName = state.localWfName || state.wfName || state.genBatchWf || '';
+            try { localStorage.setItem(genBatchStoreKey(wfName), String(val)); } catch (e) {}
+        });
+    })();
 
     // 手动修改图像缩放宽高后，同步调整 PS 画布尺寸（以画布中点为原点）
     function syncCanvasFromInputs(wId, hId) {
@@ -3788,6 +3910,22 @@
                     }
                 }
 
+                // 生成批次：仅本地工作流面板显示该控件时写入，实时绘画不借用此设置
+                if (resizeTabKey === 'workflow') {
+                    var genBatchAreaRun = $('genBatchArea');
+                    if (genBatchAreaRun && genBatchAreaRun.style.display !== 'none') {
+                        var gbRunTargets = findBatchCountTargets(workflow);
+                        if (gbRunTargets.length) {
+                            var gbRun = gbRunTargets[0];
+                            var gbRunVal = readGenBatchUI();
+                            workflow[gbRun.nodeId].inputs[gbRun.key] = gbRunVal;
+                            log('→ 已写入生成批次 ' + gbRunVal + ' → 节点 ' + gbRun.nodeId +
+                                ' 的 ' + gbRun.key + (gbRun.direct ? '' : '（由连线源头写入）'), 'info');
+                        } else {
+                            log('⚠ 运行时未找到可写入的批次节点，本次沿用工作流原批次', 'warn');
+                        }
+                    }
+                }
 
                 // 若开了“随机种子”：提交前随机化采样器种子，强制重新生成，
                 // 避免相同选区+相同种子命中 ComfyUI 节点缓存，导致“几秒完成但没真跑”

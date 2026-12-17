@@ -318,6 +318,16 @@
           </div>
         </div>
 
+        <!-- 生成批次：仅工作流含复制 Latent 批次 / 批次大小节点时显示 -->
+        <div id="genBatchArea" style="display:none;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 6px 0;">
+            <label style="margin:0;font-size:12px;color:#aaa;">生成批次</label>
+            <label id="genBatchNodeInfo" style="margin:0;font-size:11px;color:#888;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</label>
+          </div>
+          <input id="genBatchCount" type="number" min="1" max="999" step="1" value="1" style="width:100%;">
+          <label style="font-size:11px;color:#888;margin-top:4px;display:block;">启动任务时写入工作流的批次数量参数（如 RepeatLatentBatch.amount、batch_size）。</label>
+        </div>
+
         <!-- 批量任务（仅高清/放大类工作流显示） -->
         <div id="batchArea" style="display:none;margin-top:10px;">
           <div class="wfdir-row" style="gap:6px;">
