@@ -4612,6 +4612,41 @@
         e.stopPropagation();
     };
 
+    // 状态日志框显隐：设置菜单中的按钮控制，选择写入 localStorage 并自动镜像到磁盘
+    var LOG_VISIBLE_KEY = 'comfyui-log-visible';
+    function isLogVisible() {
+        return localStorage.getItem(LOG_VISIBLE_KEY) !== '0';
+    }
+    function applyLogVisibility(visible, persist) {
+        var statusCard = document.querySelector('.footer .status');
+        var btn = $('btnToggleLog');
+        if (statusCard) statusCard.classList.toggle('log-hidden', !visible);
+        if (btn) {
+            btn.textContent = visible ? '隐藏状态日志' : '显示状态日志';
+            btn.setAttribute('data-log-visible', visible ? '1' : '0');
+            btn.title = visible ? '点击隐藏底部状态日志框' : '点击显示底部状态日志框';
+            if (visible) {
+                btn.style.removeProperty('background');
+                btn.style.removeProperty('color');
+                btn.style.removeProperty('border-color');
+            } else {
+                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('color', '#ffffff', 'important');
+                btn.style.setProperty('border-color', '#4a7dff', 'important');
+            }
+        }
+        if (persist) {
+            localStorage.setItem(LOG_VISIBLE_KEY, visible ? '1' : '0');
+            if (window.__prefsFlush) window.__prefsFlush([LOG_VISIBLE_KEY]);
+        }
+    }
+    $('btnToggleLog').onclick = function () {
+        var visible = !isLogVisible();
+        applyLogVisibility(visible, true);
+        if (visible) log('→ 状态日志已显示', 'info');
+    };
+    applyLogVisibility(isLogVisible(), false);
+
     // 主题切换
     function applyTheme(theme) {
         // 自定义主题：从 localStorage 读取

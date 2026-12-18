@@ -261,6 +261,8 @@ textarea { resize: vertical; line-height: 1.5; }
 .log .ok { color: #58d68d; }
 .log .err { color: #ff7a7a; }
 .log .info { color: #f4c95d; }
+.status.log-hidden { height: auto; min-height: 0; }
+.status.log-hidden #log { display: none; }
 /* 右侧滚动条：与插件面板同色系（轨道=面板底，滑块=卡片边框色，悬停=品牌蓝） */
 ::-webkit-scrollbar,
 html::-webkit-scrollbar,
