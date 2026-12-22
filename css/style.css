@@ -339,3 +339,26 @@ input[type="color"]::-webkit-color-swatch {
 /* 遮罩画笔颜色选择 */
 .mask-color-dot{width:18px;height:18px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;outline:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);}
 .mask-color-dot.active{border-color:rgba(255,255,255,.85);box-shadow:0 0 0 2px rgba(120,160,255,.9);}
+
+/* 面板内轻提示（如在线更新结果） */
+.ps-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 12px);
+  max-width: 88%;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: #2e9e5b;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease;
+  z-index: 99999;
+}
+.ps-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.ps-toast.err { background: #c0392b; }

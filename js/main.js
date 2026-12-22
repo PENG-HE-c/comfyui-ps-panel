@@ -4647,6 +4647,94 @@
     };
     applyLogVisibility(isLogVisible(), false);
 
+    // 在线更新：检查 GitHub / 国内镜像连通性 → 下载 main 分支压缩包 → 解压覆盖安装目录 → 刷新插件
+    function showOnlineUpdateToast(msg, isErr) {
+        var el = $('onlineUpdateToast');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'onlineUpdateToast';
+            el.className = 'ps-toast';
+            document.body.appendChild(el);
+        }
+        el.textContent = msg;
+        el.className = 'ps-toast show' + (isErr ? ' err' : '');
+        clearTimeout(el._hideTimer);
+        el._hideTimer = setTimeout(function () { el.className = 'ps-toast'; }, 3200);
+    }
+    function setOnlineUpdateStatus(msg, color) {
+        var el = $('onlineUpdateStatus');
+        if (!el) return;
+        if (msg) {
+            el.style.display = 'block';
+            el.textContent = msg;
+            el.style.setProperty('color', color || '#888', 'important');
+        } else {
+            el.style.display = 'none';
+            el.textContent = '';
+        }
+    }
+    function resetOnlineUpdateButton() {
+        var btn = $('btnOnlineUpdate');
+        if (!btn) return;
+        btn.disabled = false;
+        btn.textContent = '在线更新';
+        btn.style.opacity = '1';
+    }
+    $('btnOnlineUpdate').onclick = function () {
+        if (window.__onlineUpdating) return;
+        var btn = $('btnOnlineUpdate');
+        if (!window.PanelUpdater || typeof window.PanelUpdater.update !== 'function') {
+            diag('online update unavailable: PanelUpdater not loaded');
+            log('✗ 在线更新失败：网络状态不佳，请重试（更新模块未加载）', 'err');
+            setOnlineUpdateStatus('网络状态不佳，请重试', '#f48771');
+            showOnlineUpdateToast('网络状态不佳，请重试', true);
+            return;
+        }
+        var targetDir = '';
+        try {
+            targetDir = (window.PS && window.PS.extensionPath) ? window.PS.extensionPath() : '';
+            targetDir = String(targetDir || '').replace(/^\/+([A-Za-z]:)/, '$1');
+        } catch (eDir) {}
+        window.__onlineUpdating = true;
+        btn.disabled = true;
+        btn.textContent = '在线更新中…';
+        btn.style.opacity = '0.7';
+        setOnlineUpdateStatus('正在检查网络与 GitHub 仓库连通状态…', '#f4c95d');
+        log('→ 正在检查网络与 GitHub 仓库连通状态…', 'info');
+        diag('online update start, targetDir=' + targetDir);
+        window.PanelUpdater.update({
+            targetDir: targetDir,
+            onProgress: function (msg, level) {
+                var cls = level === 'warn' ? 'warn' : 'info';
+                log(msg, cls);
+                setOnlineUpdateStatus(msg, level === 'warn' ? '#f4c95d' : '#a0a8c0');
+            }
+        }).then(function (res) {
+            log('✓ 已从 ' + res.source + ' 下载并覆盖 ' + res.files + ' 个文件', 'ok');
+            log('→ 更新完成，正在刷新插件…', 'ok');
+            setOnlineUpdateStatus('更新完成，正在刷新插件…', '#58d68d');
+            showOnlineUpdateToast('在线更新完成，正在刷新插件…', false);
+            diag('online update ok: source=' + res.source + ', files=' + res.files);
+            setTimeout(function () {
+                try { window.location.reload(); } catch (eReload) { window.location.href = window.location.href; }
+            }, 900);
+        }).catch(function (e) {
+            window.__onlineUpdating = false;
+            resetOnlineUpdateButton();
+            var msg = (e && e.message) ? e.message : String(e);
+            diag('online update failed: ' + msg + (e && e.details ? ' | ' + e.details.join(' | ') : ''));
+            if (e && e.code === 'LOCAL') {
+                log('✗ 在线更新失败：' + msg, 'err');
+                setOnlineUpdateStatus('更新失败：' + msg, '#f48771');
+                showOnlineUpdateToast('更新失败：' + msg, true);
+            } else {
+                log('✗ 在线更新失败：网络状态不佳，请重试' + (msg ? '（' + msg + '）' : ''), 'err');
+                setOnlineUpdateStatus('网络状态不佳，请重试', '#f48771');
+                showOnlineUpdateToast('网络状态不佳，请重试', true);
+            }
+        });
+    };
+
     // 主题切换
     function applyTheme(theme) {
         // 自定义主题：从 localStorage 读取
@@ -4666,7 +4754,7 @@
                     style.textContent = `
                         .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker { border-top-color: ${t.border} !important; }
+            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
                         .title { color: ${t.text} !important; }
             h3 { color: ${t.text} !important; }
@@ -4816,7 +4904,7 @@
         style.textContent = `
             .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker { border-top-color: ${t.border} !important; }
+            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
             .title { color: ${t.text} !important; }
             h3 { color: ${t.text} !important; }
@@ -4976,7 +5064,7 @@
         style.textContent = `
             .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${customColors.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker { border-top-color: ${customColors.border} !important; }
+            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${customColors.border} !important; }
             .card label, .config-card label { color: ${customColors.textDim} !important; }
             .title { color: ${customColors.text} !important; }
             h3 { color: ${customColors.text} !important; }
