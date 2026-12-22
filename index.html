@@ -138,6 +138,9 @@
         <!-- 在线更新 -->
         <div id="updateArea" style="margin-top:8px;padding-top:8px;border-top:1px solid #3a3a48;">
           <button id="btnOnlineUpdate" type="button" class="btn small" style="width:100%;margin-top:0;padding:5px 8px;">在线更新</button>
+          <label class="opt" style="margin-top:6px;display:flex;align-items:center;gap:6px;font-size:12px;color:#c9c9d6;cursor:pointer;user-select:none;" title="勾选后每 24 小时首次打开插件时自动检查并更新">
+            <input type="checkbox" id="autoUpdateChk" checked style="width:14px;height:14px;accent-color:#4a7dff;cursor:pointer;margin:0;">自动更新
+          </label>
           <div id="onlineUpdateStatus" style="display:none;font-size:11px;line-height:1.5;margin-top:4px;color:#888;word-break:break-all;text-align:left;"></div>
         </div>
       </div>
@@ -617,7 +620,8 @@
           - 字体选择：支持系统字体，中文字体在上、英文字体在下<br>
           - PS 脚本：点击 + 添加本地 .jsx 到 ps-scripts 文件夹，- 删除，选择后点击「执行该脚本」运行<br>
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
-          - 在线更新：点击后检查 GitHub 与国内镜像连通性，自动下载并解压覆盖安装目录，完成后自动刷新插件；全部不可用时提示「网络状态不佳，请重试」</p>
+          - 在线更新：点击后检查 GitHub 与国内镜像连通性并比对仓库与本地目录哈希；哈希一致提示「当前已是最新版本」，哈希不同自动下载并解压覆盖安装目录，完成后自动刷新插件；全部不可用时提示「网络状态不佳，请重试」<br>
+          - 自动更新：默认勾选，每 24 小时首次打开插件时自动检测一次仓库与本地目录哈希，发现更新自动下载覆盖并刷新插件；取消勾选后不再自动检测</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 头像 / 名称与数据保存</b></p>
           <p style="margin:0 0 12px 0;">- 点击头像可更换，支持 PNG/JPG/WebP/GIF/BMP/SVG/MP4/WebM/MOV/AVI/MKV，动图与视频自动播放<br>

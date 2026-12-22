@@ -4680,6 +4680,37 @@
         btn.textContent = '在线更新';
         btn.style.opacity = '1';
     }
+    // 自动更新：默认开启，每 24 小时首次打开插件时检查一次仓库与本地目录哈希
+    var AUTO_UPDATE_KEY = 'comfyui-auto-update';
+    var AUTO_UPDATE_LAST_KEY = 'comfyui-auto-update-last';
+    var AUTO_UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+    function isAutoUpdateEnabled() {
+        try { return localStorage.getItem(AUTO_UPDATE_KEY) !== '0'; } catch (e) { return true; }
+    }
+    function markAutoUpdateChecked(ts) {
+        try {
+            localStorage.setItem(AUTO_UPDATE_LAST_KEY, String(ts || Date.now()));
+            if (window.__prefsFlush) window.__prefsFlush([AUTO_UPDATE_LAST_KEY]);
+        } catch (e) {}
+    }
+    function onlineUpdateTargetDir() {
+        var targetDir = '';
+        try {
+            targetDir = (window.PS && window.PS.extensionPath) ? window.PS.extensionPath() : '';
+            targetDir = String(targetDir || '').replace(/^\/+([A-Za-z]:)/, '$1');
+        } catch (eDir) {}
+        return targetDir;
+    }
+    (function initAutoUpdateCheckbox() {
+        var chk = $('autoUpdateChk');
+        if (!chk) return;
+        chk.checked = isAutoUpdateEnabled();
+        chk.onchange = function () {
+            localStorage.setItem(AUTO_UPDATE_KEY, chk.checked ? '1' : '0');
+            if (window.__prefsFlush) window.__prefsFlush([AUTO_UPDATE_KEY]);
+            diag('auto update toggled: ' + chk.checked);
+        };
+    })();
     $('btnOnlineUpdate').onclick = function () {
         if (window.__onlineUpdating) return;
         var btn = $('btnOnlineUpdate');
@@ -4690,11 +4721,7 @@
             showOnlineUpdateToast('网络状态不佳，请重试', true);
             return;
         }
-        var targetDir = '';
-        try {
-            targetDir = (window.PS && window.PS.extensionPath) ? window.PS.extensionPath() : '';
-            targetDir = String(targetDir || '').replace(/^\/+([A-Za-z]:)/, '$1');
-        } catch (eDir) {}
+        var targetDir = onlineUpdateTargetDir();
         window.__onlineUpdating = true;
         btn.disabled = true;
         btn.textContent = '在线更新中…';
@@ -4704,17 +4731,28 @@
         diag('online update start, targetDir=' + targetDir);
         window.PanelUpdater.update({
             targetDir: targetDir,
+            skipIfSame: true,
             onProgress: function (msg, level) {
                 var cls = level === 'warn' ? 'warn' : 'info';
                 log(msg, cls);
                 setOnlineUpdateStatus(msg, level === 'warn' ? '#f4c95d' : '#a0a8c0');
             }
         }).then(function (res) {
+            markAutoUpdateChecked();
+            if (res.upToDate) {
+                window.__onlineUpdating = false;
+                resetOnlineUpdateButton();
+                log('✓ 当前已是最新版本', 'ok');
+                diag('online update: up to date, hash=' + res.hash);
+                setOnlineUpdateStatus('当前已是最新版本', '#58d68d');
+                showOnlineUpdateToast('当前已是最新版本', false);
+                return;
+            }
             log('✓ 已从 ' + res.source + ' 下载并覆盖 ' + res.files + ' 个文件', 'ok');
             log('→ 更新完成，正在刷新插件…', 'ok');
             setOnlineUpdateStatus('更新完成，正在刷新插件…', '#58d68d');
             showOnlineUpdateToast('在线更新完成，正在刷新插件…', false);
-            diag('online update ok: source=' + res.source + ', files=' + res.files);
+            diag('online update ok: source=' + res.source + ', files=' + res.files + ', hash=' + res.hash);
             setTimeout(function () {
                 try { window.location.reload(); } catch (eReload) { window.location.href = window.location.href; }
             }, 900);
@@ -4734,6 +4772,63 @@
             }
         });
     };
+
+    // 自动更新检查：24 小时内只检查一次，仓库与本地目录哈希一致则跳过，有更新自动覆盖并刷新
+    function autoUpdateTick() {
+        if (window.__onlineUpdating) return;
+        if (!isAutoUpdateEnabled()) return;
+        var last = 0;
+        try { last = parseInt(localStorage.getItem(AUTO_UPDATE_LAST_KEY) || '0', 10) || 0; } catch (eLast) {}
+        var now = Date.now();
+        if (last > 0 && now - last < AUTO_UPDATE_INTERVAL_MS) return;
+        if (!window.PanelUpdater || typeof window.PanelUpdater.update !== 'function') return;
+        var targetDir = onlineUpdateTargetDir();
+        if (!targetDir) return;
+        var btn = $('btnOnlineUpdate');
+        window.__onlineUpdating = true;
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = '自动更新中…';
+            btn.style.opacity = '0.7';
+        }
+        setOnlineUpdateStatus('自动更新：正在检查仓库更新…', '#f4c95d');
+        log('→ 自动更新：正在检查仓库更新…', 'info');
+        diag('auto update check start, targetDir=' + targetDir);
+        window.PanelUpdater.update({
+            targetDir: targetDir,
+            skipIfSame: true,
+            onProgress: function (msg, level) {
+                log(msg, level === 'warn' ? 'warn' : 'info');
+                setOnlineUpdateStatus(msg, level === 'warn' ? '#f4c95d' : '#a0a8c0');
+            }
+        }).then(function (res) {
+            markAutoUpdateChecked();
+            if (res.upToDate) {
+                window.__onlineUpdating = false;
+                resetOnlineUpdateButton();
+                log('✓ 自动更新：当前已是最新版本', 'ok');
+                diag('auto update up to date, hash=' + res.hash);
+                setOnlineUpdateStatus('自动更新：已是最新版本', '#58d68d');
+                return;
+            }
+            log('✓ 自动更新：已从 ' + res.source + ' 下载并覆盖 ' + res.files + ' 个文件，正在刷新插件…', 'ok');
+            diag('auto update applied: source=' + res.source + ', files=' + res.files + ', hash=' + res.hash);
+            setOnlineUpdateStatus('自动更新完成，正在刷新插件…', '#58d68d');
+            showOnlineUpdateToast('自动更新完成，正在刷新插件…', false);
+            setTimeout(function () {
+                try { window.location.reload(); } catch (eReload) { window.location.href = window.location.href; }
+            }, 900);
+        }).catch(function (e) {
+            window.__onlineUpdating = false;
+            resetOnlineUpdateButton();
+            markAutoUpdateChecked();
+            var msg = (e && e.message) ? e.message : String(e);
+            diag('auto update failed: ' + msg + (e && e.details ? ' | ' + e.details.join(' | ') : ''));
+            log('⚠ 自动更新检查失败：' + msg + '（可手动点击「在线更新」重试）', 'warn');
+            setOnlineUpdateStatus('自动更新检查失败，可手动点击在线更新重试', '#f4c95d');
+        });
+    }
+    setTimeout(autoUpdateTick, 1500);
 
     // 主题切换
     function applyTheme(theme) {

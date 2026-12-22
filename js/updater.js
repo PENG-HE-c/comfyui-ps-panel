@@ -136,6 +136,50 @@
         return String(dir || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
     }
 
+    // 仓库压缩包内容哈希：按相对路径排序后对 路径+长度+内容 计算 sha256
+    function hashEntries(entries) {
+        var crypto = require('crypto');
+        var sorted = entries.slice().sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); });
+        var h = crypto.createHash('sha256');
+        for (var i = 0; i < sorted.length; i++) {
+            var en = sorted[i];
+            h.update(en.path, 'utf8');
+            h.update('\0');
+            h.update(String(en.data.length));
+            h.update('\0');
+            h.update(en.data);
+            h.update('\0');
+        }
+        return h.digest('hex');
+    }
+
+    // 本地安装目录哈希：按同一份仓库文件清单读取本地文件计算，缺失文件视为不同
+    function hashLocalEntries(targetDir, entries) {
+        var fs = require('fs');
+        var path = require('path');
+        var crypto = require('crypto');
+        var root = normalizeDir(targetDir);
+        var sorted = entries.slice().sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); });
+        var h = crypto.createHash('sha256');
+        for (var i = 0; i < sorted.length; i++) {
+            var en = sorted[i];
+            var dest = path.resolve(root, en.path.split('/').join(path.sep));
+            var buf = null;
+            try { buf = fs.readFileSync(dest); } catch (e) { buf = null; }
+            if (!buf) {
+                h.update('MISSING\0');
+                continue;
+            }
+            h.update(en.path, 'utf8');
+            h.update('\0');
+            h.update(String(buf.length));
+            h.update('\0');
+            h.update(buf);
+            h.update('\0');
+        }
+        return h.digest('hex');
+    }
+
     // 将解压出的文件覆盖写入安装目录
     function applyFiles(targetDir, entries) {
         var fs = require('fs');
@@ -281,10 +325,19 @@
                 onProgress(src.name + ' 返回的文件无效，尝试下一个更新源…', 'warn');
                 continue;
             }
+            var remoteHash = hashEntries(entries);
+            // 仅检测模式（自动更新）：仓库哈希与本地目录一致则跳过覆盖
+            if (opts.skipIfSame) {
+                var localHash = hashLocalEntries(targetDir, entries);
+                onProgress('已比对仓库与本地文件哈希', 'info');
+                if (remoteHash === localHash) {
+                    return { source: src.name, upToDate: true, hash: remoteHash, files: entries.length, bytes: 0, targetDir: targetDir };
+                }
+            }
             onProgress('下载成功（' + src.name + '），正在解压并覆盖安装目录…', 'info');
             try {
                 var w = applyFiles(targetDir, entries);
-                return { source: src.name, files: w.files, bytes: w.bytes, targetDir: targetDir };
+                return { source: src.name, upToDate: false, hash: remoteHash, files: w.files, bytes: w.bytes, targetDir: targetDir };
             } catch (eWrite) {
                 var ew = new Error((eWrite && eWrite.message) || String(eWrite));
                 ew.code = 'LOCAL';
@@ -302,6 +355,8 @@
         SOURCES: SOURCES,
         extractZip: extractZip,
         applyFiles: applyFiles,
+        hashEntries: hashEntries,
+        hashLocalEntries: hashLocalEntries,
         download: download,
         update: update
     };
