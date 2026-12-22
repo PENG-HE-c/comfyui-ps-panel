@@ -393,12 +393,6 @@
           </div>
         </div>
       </div>
-
-      <div class="config-divider"></div>
-
-      <p class="hint">
-        使用前请确认：Photoshop 已打开；ComfyUI 已启动并加 <b>--enable-cors</b> 参数。
-      </p>
     </section>
   </div>
 
@@ -576,71 +570,79 @@
         <h3 style="margin:0 0 10px 0;font-size:14px;color:#e6e6eb;">使用说明</h3>
 
         <div style="font-size:12px;color:#a0a8c0;line-height:1.6;">
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">1. ComfyUI 启动/停止</b></p>
-          <p style="margin:0 0 12px 0;">- 自动检测本地 ComfyUI 目录（可手动修改，右边有刷新按钮）<br>
-          - 点击"🚀 启动 ComfyUI"后台启动，不弹出窗口、不自动打开浏览器<br>
-          - 启动时显示绿色循环加载动画，文字实时显示启动阶段（安全扫描/加载模型/启动服务器）<br>
-          - 点击"⏹️ 结束 ComfyUI"显示蓝色循环动画，精准停止进程，不误杀其他 Python</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">1. 本地 ComfyUI 启动 / 连接</b></p>
+          <p style="margin:0 0 12px 0;">- 自动检测本地 ComfyUI 目录，支持独立部署（整合包）与桌面版；可手动填写，右侧 🔄 重新检测<br>
+          - 手动输入目录后，日志会提示「检测到 ComfyUI」或「该目录没有发现 ComfyUI」<br>
+          - 点击「🚀 启动 ComfyUI」后台启动，完成后自动检索地址并连接，无需填写 ComfyUI 地址<br>
+          - 点击「⏹️ 结束 ComfyUI」精准停止进程，日志与状态实时同步<br>
+          - 目录下方实时显示 input / output 文件夹的文件数与占用空间<br>
+          - 点击右侧「清理」会永久删除 input 与 output 文件（不可恢复）</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">2. 本地工作流</b></p>
-          <p style="margin:0 0 12px 0;">- 选择工作流目录，下拉框选择工作流<br>
-          - 插件自动检测图片/视频/分辨率/画布节点<br>
-          - 图像缩放宽高自动同步 PS 当前文档尺寸，切换文档实时更新<br>
-          - 提示词可点"编辑"用记事本打开（解决输入法不跟随）<br>
-          - 参考图/参考视频可多选，留空时自动填充主图<br>
-          - 参考视频自动用 ffmpeg 截取第一帧显示缩略图</p>
+          <p style="margin:0 0 12px 0;">- 选择工作流目录与工作流，插件自动识别提示词、取图 / 回写、图像缩放、视频等节点<br>
+          - 提示词可用「编辑」调用记事本输入，避开中文输入法候选框不跟随的问题<br>
+          - 工作流含 Multiangle Camera 节点时显示「相机位置」；含扩图节点时显示外补画板参数<br>
+          - 工作流含遮罩输入时显示「遮罩画笔」；名称含「高清 / 高清放大 / 放大」的工作流自动隐藏遮罩画笔<br>
+          - 工作流名称涉及「图像重绘 / 洗图 / 图像洗图 / 重绘洗图」时显示「重绘幅度」，写入降噪 denoise 参数<br>
+          - 图像缩放支持宽高输入、「等比」锁定宽高比（默认开启）与「默认像素」旁路缩放节点<br>
+          - 实时绘画与本地工作流各自记忆图像缩放设置，启动任务时按当前所在标签页的状态生效<br>
+          - 工作流含 Latent 批次类节点（如复制 Latent 批次）时显示「生成批次」，启动时写入对应节点<br>
+          - 参考图 / 参考视频可多选并显示缩略图，视频工作流可设置宽高比与百万像素<br>
+          - 取图支持活动图层 / 整幅文档 / 当前选区 / 不取图；回写支持新文档 / 新建图层 / 就地粘贴 / 智能对象</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">3. 画布实时联动（PainterNode）</b></p>
-          <p style="margin:0 0 12px 0;">- 工作流含画布节点时自动显示"新建黑色画布图层"<br>
-          - 点击"启动实时联动"，每2秒检测活动图层变化，有变化才自动生成<br>
-          - PS 中用画笔在画布图层绘制，实时同步到 ComfyUI<br>
-          - 工作流含 ImageResize+ 节点时显示"图像缩放（图层像素）"，宽高自动同步 PS 当前文档尺寸</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">3. 批量任务（高清 / 放大类工作流）</b></p>
+          <p style="margin:0 0 12px 0;">- 点击「批量任务」开启（关闭态绿色、开启态蓝色），开启后取图 / 回写不可用<br>
+          - 通过「选择图片」或「选择文件夹」选取本地图片，下方显示缩略图，支持单张移除与清空<br>
+          - 可设置「输出图片分辨率（宽×高）」，支持「等比」锁定与「默认像素」跳过缩放节点<br>
+          - 点击「启动任务」逐张生成，进度条下方实时显示图片总数与正在完成第几张，可随时取消<br>
+          - 结果按「PS AI 001.png、PS AI 002.png…」保存回原图片所在文件夹，不写回 Photoshop<br>
+          - 全部成功自动清空所选图片；部分失败仅保留失败项；中途取消保留全部以便重试<br>
+          - 关闭批量任务会清空已选文件与缩略图</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">4. API接口</b></p>
-          <p style="margin:0 0 12px 0;">- 支持多平台增删改（SiliconFlow、Gemini、Cloudflare 等）<br>
-          - 每个平台独立保存地址、Key、模型、尺寸等设置<br>
-          - 自动取图：活动图层/当前选区/不取图<br>
-          - 回写方式：新文档/当前画布新建图层/就地粘贴<br>
-          - 选区取图 + 就地粘贴时自动保留选区，结果精准对齐原位置<br>
-          - 提示词和反向提示词都可用记事本编辑</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">4. 实时绘画</b></p>
+          <p style="margin:0 0 12px 0;">- 选择实时绘画工作流并填写提示词，点击「启动实时联动」自动同步画面并生成预览<br>
+          - 可指定上传图片的自定义节点 ID（留空自动识别）<br>
+          - 点击「确认图片回传 PS」把当前预览图置入 Photoshop<br>
+          - 工作流含 ImageResize+ 时显示独立图像缩放设置（默认像素 / 等比）</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">5. 主题与字体设置</b></p>
-          <p style="margin:0 0 12px 0;">- 点击标签栏最右边的 ⚙️ 设置按钮打开设置<br>
-          - 支持6种主题：默认、太空蓝、黑色、灰色、白色、自定义<br>
-          - 自定义主题可调整背景、面板、边框、文字、次要文字颜色<br>
-          - 支持选择系统字体，中文字体在上、英文字体在下<br>
-          - 主题和字体设置自动保存，重启插件后保持</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">5. API 接口</b></p>
+          <p style="margin:0 0 12px 0;">- 支持多平台增删改（心宝 AI 画板直连、其他兼容接口），每个平台独立保存地址、Key、模型等配置<br>
+          - 支持加载模型、测试连接、查询额度<br>
+          - 提示词与反向提示词可用记事本编辑；参考图支持活动图层 / 当前选区 / 本地图片多选<br>
+          - 可设置宽高、数量、自动取图方式（活动图层 / 当前选区 / 不取图）与回写方式<br>
+          - 选区取图 + 就地粘贴时自动保留选区，结果精准对齐原位置</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">6. PS 脚本</b></p>
-          <p style="margin:0 0 12px 0;">- 设置下拉菜单中添加了 PS 脚本功能<br>
-          - 点击"+"按钮添加本地 .jsx 脚本到 ps-scripts 文件夹<br>
-          - 点击"-"按钮删除选中的脚本<br>
-          - 选择脚本后点击"执行该脚本"按钮运行<br>
-          - 脚本选择自动保存，重启插件后保持</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">6. 设置面板（标签栏右侧 ⚙️）</b></p>
+          <p style="margin:0 0 12px 0;">- 主题切换：默认、太空蓝、黑色、灰色、白色、自定义（可调背景 / 面板 / 边框 / 文字 / 次要文字）<br>
+          - 字体选择：支持系统字体，中文字体在上、英文字体在下<br>
+          - PS 脚本：点击 + 添加本地 .jsx 到 ps-scripts 文件夹，- 删除，选择后点击「执行该脚本」运行<br>
+          - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
+          - 在线更新：点击后检查 GitHub 与国内镜像连通性，自动下载并解压覆盖安装目录，完成后自动刷新插件；全部不可用时提示「网络状态不佳，请重试」</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 释放显存</b></p>
-          <p style="margin:0 0 12px 0;">- 状态栏进度条下方有"释放显存"按钮<br>
-          - 点击后自动卸载所有模型，释放 GPU 显存和内存<br>
-          - 下次运行工作流时需要重新加载模型</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 头像 / 名称与数据保存</b></p>
+          <p style="margin:0 0 12px 0;">- 点击头像可更换，支持 PNG/JPG/WebP/GIF/BMP/SVG/MP4/WebM/MOV/AVI/MKV，动图与视频自动播放<br>
+          - 点击名称可编辑（最多 22 字符）<br>
+          - 主题、字体、名称、头像、目录与各项参数写入 %APPDATA%\comfyui-ps-panel\prefs.json，重启或清理缓存后仍保留</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">8. 头像/名称自定义</b></p>
-          <p style="margin:0 0 12px 0;">- 点击头像可更换，支持格式：PNG/JPG/WebP/GIF/BMP/SVG/MP4/WebM/MOV/AVI/MKV<br>
-          - GIF 动图和视频会自动播放<br>
-          - 点击名称可编辑（最多22字符）<br>
-          - 设置自动保存，重启插件后保持</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">8. 其他功能</b></p>
+          <p style="margin:0 0 12px 0;">- 释放显存：进度条下方「释放显存」按钮卸载全部模型，释放 GPU 显存与内存，下次运行需重新加载<br>
+          - 随机种子：勾选后强制重新生成；取消后使用工作流/固定种子<br>
+          - 状态栏实时显示日志、进度条、运行总时长，启动任务前请确认 ComfyUI 已连接</p>
 
-          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">9. 安装说明</b></p>
-          <p style="margin:0 0 12px 0;">- 插件安装路径：<code style="background:#1a1a20;padding:2px 4px;border-radius:3px;">%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel</code><br>
-          - 首次使用需启用 CEP 调试插件（注册表设置 PlayerDebugMode=1）<br>
-          - 安装后完全退出 Photoshop 再重新打开<br>
-          - 在 Photoshop 菜单：窗口 → 扩展 → ComfyUI-PS 桥接</p>
+          <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">9. 安装与更新</b></p>
+          <p style="margin:0 0 12px 0;">- Windows 双击 install.bat 或运行 .\install.ps1，直接覆盖安装（不备份旧版本）；macOS 使用 ./install.sh<br>
+          - 插件安装路径：<code style="background:#1a1a20;padding:2px 4px;border-radius:3px;">%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel</code><br>
+          - 首次使用需启用 CEP 调试模式（PlayerDebugMode=1），安装后完全退出并重开 Photoshop<br>
+          - Photoshop 菜单：窗口 → 扩展（增效工具）→ ComfyUI-PS 桥接<br>
+          - 远程仓库：https://github.com/PENG-HE-c/comfyui-ps-panel</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">10. 注意事项</b></p>
-          <p style="margin:0;">- ComfyUI 需加 --enable-cors-header 参数启动<br>
-          - 切换工作流后提示词会自动清空<br>
-          - 修改设置后完全退出 Photoshop 再重新打开生效<br>
-          - 中文输入法在输入框中不跟随是 CEP 限制，用"编辑"按钮绕过<br>
-          - 启动 ComfyUI 前会自动检测目录是否存在</p>
+          <p style="margin:0;">- ComfyUI 外部启动时需加 --enable-cors 参数<br>
+          - 「清理」input/output 为永久删除操作，请先确认文件已备份<br>
+          - 批量任务结果不回写 Photoshop，直接保存在原图片文件夹<br>
+          - 切换工作流后提示词会自动清空；修改 manifest.xml 或 host/script.jsx 后需完全退出 Photoshop 生效<br>
+          - 中文输入法候选框不跟随属于 CEP 限制，用「编辑」按钮记事本输入绕过<br>
+          - 排错可查看 %APPDATA%\comfyui-ps-panel\diag.log</p>
         </div>
       </div>
     </section>
