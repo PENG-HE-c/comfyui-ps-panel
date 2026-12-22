@@ -5,9 +5,9 @@
 ## 0. 一键安装脚本（推荐）
 
 - **Windows**：双击 `install.bat`，或执行 `.\install.ps1`。
-  脚本自动完成第 2、3 步（CEP 调试模式 + 复制面板），并把旧版本备份到 `%APPDATA%\comfyui-ps-panel\backup\`；不需要管理员权限。
+  脚本自动完成第 2、3 步（CEP 调试模式 + 复制面板），直接覆盖旧版本（不备份）；不需要管理员权限。
   - `-Uninstall` 卸载（保留用户数据）；`-Uninstall -PurgeUserData` 连用户数据一起清
-  - `-DryRun` 只打印计划；`-ExtensionsDir <目录>` 指定位置；`-NoBackup` 覆盖时不备份
+  - `-DryRun` 只打印计划；`-ExtensionsDir <目录>` 指定位置
 - **macOS**：`chmod +x install.sh && ./install.sh`（`--uninstall` / `--dry-run` / `--dest <目录>`）
 
 脚本跑完仍需按第 4 步**完全重启 Photoshop**。下面的手动步骤可用于排查脚本没生效的情况。

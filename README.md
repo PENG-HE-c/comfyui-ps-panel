@@ -68,7 +68,7 @@
 .\install.ps1
 ```
 
-脚本依次完成：写入 CEP 调试模式（`HKCU\Software\Adobe\CSXS.6 ~ 14`，无需管理员）→ 备份已安装的旧版本到 `%APPDATA%\comfyui-ps-panel\backup\` → 复制面板到 `%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel`（排除 `.git`）→ 校验关键文件。完成后**完全退出并重启 Photoshop**。
+脚本依次完成：写入 CEP 调试模式（`HKCU\Software\Adobe\CSXS.6 ~ 14`，无需管理员）→ 直接覆盖复制面板到 `%APPDATA%\Adobe\CEP\extensions\comfyui-ps-panel`（排除 `.git`，不备份旧版本）→ 校验关键文件。完成后**完全退出并重启 Photoshop**。
 
 | 命令 | 作用 |
 |------|------|
@@ -77,7 +77,6 @@
 | `.\install.ps1 -Uninstall` | 卸载面板，保留主题 / 头像 / 设置 |
 | `.\install.ps1 -Uninstall -PurgeUserData` | 卸载并清空用户数据 |
 | `.\install.ps1 -ExtensionsDir "D:\CEP\extensions"` | 装到指定扩展目录 |
-| `.\install.ps1 -NoBackup` | 覆盖安装时不备份旧版本 |
 
 macOS（脚本同样适用，`defaults` + `rsync`）：
 

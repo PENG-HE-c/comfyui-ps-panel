@@ -7,8 +7,7 @@
         .\install.ps1 -Uninstall -PurgeUserData   卸载并清空用户数据
         .\install.ps1 -DryRun         只打印将要执行的动作，不写入
         .\install.ps1 -ExtensionsDir "D:\CEP\extensions"   指定扩展目录
-        .\install.ps1 -NoBackup       覆盖安装时不备份旧版本
-    说明：只写 HKCU 注册表与 %APPDATA%，不需要管理员权限。
+    说明：只写 HKCU 注册表与 %APPDATA%，不需要管理员权限；覆盖安装时直接更新文件，不备份旧版本。
 #>
 
 param(
@@ -16,7 +15,6 @@ param(
     [string]$ExtensionsDir = '',
     [switch]$Uninstall,
     [switch]$PurgeUserData,
-    [switch]$NoBackup,
     [switch]$DryRun
 )
 
@@ -95,27 +93,7 @@ if ($DryRun) {
     Write-Ok 'PlayerDebugMode 已写入 CSXS.6 ~ CSXS.14'
 }
 
-# 2. 备份旧版本（放在扩展目录之外，避免 CEP 扫描到重复面板）
-Write-Step '处理已安装的旧版本'
-if (Test-Path -LiteralPath $Dest) {
-    if ($NoBackup) {
-        Write-Warn2 '已存在旧版本，按 -NoBackup 直接覆盖'
-    } else {
-        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $backupDir = Join-Path $env:APPDATA "comfyui-ps-panel\backup\extension-$stamp"
-        if ($DryRun) {
-            Write-Info "(dry-run) 将备份旧版本到 $backupDir"
-        } else {
-            New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-            Copy-Item -LiteralPath $Dest -Destination $backupDir -Recurse -Force
-            Write-Ok "旧版本已备份：$backupDir"
-        }
-    }
-} else {
-    Write-Info '未检测到旧版本，直接安装。'
-}
-
-# 3. 复制面板
+# 2. 复制面板（直接覆盖旧版本，不备份）
 Write-Step '复制面板到 CEP 扩展目录'
 if ($DryRun) {
     Write-Info "(dry-run) 将把 $Source 复制到 $Dest（排除 .git）"
@@ -139,7 +117,7 @@ if ($DryRun) {
     }
 }
 
-# 4. 校验
+# 3. 校验
 Write-Step '校验安装结果'
 if ($DryRun) {
     Write-Info '(dry-run) 将检查 CSXS\manifest.xml、index.html'

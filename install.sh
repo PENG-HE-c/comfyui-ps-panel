@@ -73,13 +73,7 @@ if [ "$DRYRUN" -eq 1 ]; then
   echo "       (dry-run) 将把 $SRC 复制到 $DEST（排除 .git）"
 else
   mkdir -p "$(dirname "$DEST")"
-  if [ -d "$DEST" ]; then
-    BACKUP="$HOME/Library/Application Support/comfyui-ps-panel/backup/extension-$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$(dirname "$BACKUP")"
-    cp -R "$DEST" "$BACKUP"
-    echo "  [OK] 旧版本已备份：$BACKUP"
-    rm -rf "$DEST"
-  fi
+  rm -rf "$DEST"
   mkdir -p "$DEST"
   rsync -a --exclude ".git" "$SRC/" "$DEST/"
   echo "  [OK] 面板文件已就位"
