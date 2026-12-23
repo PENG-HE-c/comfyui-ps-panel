@@ -6769,9 +6769,9 @@
         function tempRingColor(temp) {
             var t = Math.max(25, Math.min(85, temp));
             var stops = [
-                { deg: 25, hsl: [122, 39, 49] },   // #4CAF50 绿色
-                { deg: 55, hsl: [36, 100, 50] },   // #FF9800 橙色
-                { deg: 85, hsl: [4, 90, 58] }      // #F44336 红色
+                { deg: 25, hsl: [122, 50, 49] },   // 绿色
+                { deg: 55, hsl: [36, 50, 50] },    // 橙色
+                { deg: 85, hsl: [4, 50, 58] }      // 红色
             ];
             var a = stops[0], b = stops[1];
             if (t > stops[1].deg) { a = stops[1]; b = stops[2]; }
