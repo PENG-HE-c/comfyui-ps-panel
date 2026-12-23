@@ -2726,8 +2726,8 @@
             var inEl = $('comfyInInfo');
             var outEl = $('comfyOutInfo');
             if (!root) {
-                if (inEl) inEl.textContent = 'input：未找到目录';
-                if (outEl) outEl.textContent = 'output：未找到目录';
+                if (inEl) inEl.textContent = '未找到目录';
+                if (outEl) outEl.textContent = '未找到目录';
                 if (openIn) openIn.disabled = true;
                 if (openOut) openOut.disabled = true;
                 return;
@@ -2735,8 +2735,8 @@
             var inS = window.PS.fsDirStats(root + '/input') || {};
             var outS = window.PS.fsDirStats(root + '/output') || {};
             var dim = currentThemeColors.textDim;
-            if (inEl) { inEl.style.color = dim; inEl.textContent = 'input：' + (inS.files || 0) + ' 个文件 / ' + fmtBytes(inS.bytes); }
-            if (outEl) { outEl.style.color = dim; outEl.textContent = 'output：' + (outS.files || 0) + ' 个文件 / ' + fmtBytes(outS.bytes); }
+            if (inEl) { inEl.style.color = dim; inEl.textContent = (inS.files || 0) + ' 个文件 / ' + fmtBytes(inS.bytes); }
+            if (outEl) { outEl.style.color = dim; outEl.textContent = (outS.files || 0) + ' 个文件 / ' + fmtBytes(outS.bytes); }
             if (openIn) { openIn.disabled = false; openIn.title = '打开目录：' + root + '/input'; }
             if (openOut) { openOut.disabled = false; openOut.title = '打开目录：' + root + '/output'; }
         } finally {
