@@ -342,7 +342,7 @@ body::-webkit-scrollbar-thumb,
 }
 .settings-group-title:hover,
 .settings-group.open > .settings-group-title {
-  background: rgba(74, 125, 255, 0.18);
+  background: rgba(74, 125, 255, 0.1);
   color: var(--theme-text, #ffffff) !important;
 }
 .settings-group-arrow {

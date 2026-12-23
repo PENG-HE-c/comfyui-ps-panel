@@ -5311,7 +5311,7 @@
                         #settingsDropdown label { color: ${t.text} !important; }
                         #settingsDropdown div { color: ${t.textDim} !important; }
             #settingsDropdown span { color: ${t.textDim} !important; }
-                        .theme-option:hover { background: ${t.border}40 !important; }
+                        .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${t.border}40 !important; }
                         .wf-item { background: ${t.bg} !important; border-color: ${t.border} !important; color: ${t.text} !important; }
                         .wf-item.active { background: ${t.panel} !important; border-color: #4a7dff !important; }
                         #livepaintCanvas { background: ${t.bg} !important; border: 1px solid ${t.border} !important; }
@@ -5461,7 +5461,7 @@
             #settingsDropdown label { color: ${t.text} !important; }
             #settingsDropdown div { color: ${t.textDim} !important; }
             #settingsDropdown span { color: ${t.textDim} !important; }
-            .theme-option:hover { background: ${t.border}40 !important; }
+            .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${t.border}40 !important; }
             .wf-item { background: ${t.bg} !important; border-color: ${t.border} !important; color: ${t.text} !important; }
             .wf-item.active { background: ${t.panel} !important; border-color: #4a7dff !important; }
             #livepaintCanvas { background: ${t.bg} !important; border: 1px solid ${t.border} !important; }
@@ -5621,7 +5621,7 @@
             #settingsDropdown label { color: ${customColors.text} !important; }
             #settingsDropdown div { color: ${customColors.textDim} !important; }
             #settingsDropdown span { color: ${customColors.textDim} !important; }
-            .theme-option:hover { background: ${customColors.border}40 !important; }
+            .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${customColors.border}40 !important; }
             .wf-item { background: ${customColors.bg} !important; border-color: ${customColors.border} !important; color: ${customColors.text} !important; }
             .wf-item.active { background: ${customColors.panel} !important; border-color: #4a7dff !important; }
             #livepaintCanvas { background: ${customColors.bg} !important; border: 1px solid ${customColors.border} !important; }
