@@ -75,8 +75,8 @@ body {
 #btnBatch[data-on="1"] { background: #4a7dff; color: #ffffff; border-color: #4a7dff; }
 #btnBatch[data-on="0"] { background: #2e9e5b; color: #ffffff; border-color: #2e9e5b; }
 
-.tab-bar { display: flex; gap: 0; padding: 0 14px; background: #1a1a20; border-bottom: 1px solid #3a3a48; margin-bottom: 14px; }
-.tab-btn { flex: 1; padding: 10px 0; background: transparent; border: none; color: #888; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; }
+.tab-bar { display: flex; justify-content: space-between; align-items: stretch; gap: 0; padding: 0 14px; background: #1a1a20; border-bottom: 1px solid #3a3a48; margin-bottom: 14px; }
+.tab-btn { flex: 0 0 auto; padding: 10px 0; background: transparent; border: none; color: #888; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tab-btn.active { color: #5a8dff; border-bottom-color: #5a8dff; }
 .tab-btn:hover { color: #ccc; }
 
@@ -386,7 +386,7 @@ body::-webkit-scrollbar-thumb,
 .progress { height: 100%; width: 0%; background: linear-gradient(90deg, #3a6df0, #5a8dff); border-radius: 7px; transition: width .3s ease; box-shadow: 0 0 8px rgba(74,125,255,.5), 0 0 12px rgba(90,141,255,.3); position: relative; overflow: visible; }
 .flame { position: absolute; top: -15px; right: 0px; height: 36px; width: auto; display: none; pointer-events: none; }
 .progress-wrap.animate .flame { display: block; }
-.progress-status { margin-top: 6px; font-size: 11px; color: #a0a8c0; min-height: 16px; font-family: Consolas, monospace; margin-bottom: -4px; }
+.progress-status { margin-top: 6px; font-size: 11px; color: #a0a8c0; min-height: 16px; font-family: Consolas, monospace; margin-bottom: -4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px; }
 .hidden { display: none; }
 
 .hint { font-size: 11px; color: #7f7f8c; line-height: 1.6; }

@@ -730,6 +730,73 @@
         var el = $('progressStatus');
         if (el) el.textContent = txt || '';
     }
+    // 从异常中提取简短可读的失败原因，用于状态栏“空闲”位置的失败提示
+    function briefFailureReason(e, fallback, opts) {
+        var isApi = !!(opts && opts.api);
+        var raw = '';
+        if (e && typeof e === 'object' && e.message) raw = String(e.message);
+        else if (typeof e === 'string') raw = e;
+        else if (e && typeof e === 'object') {
+            try { raw = JSON.stringify(e); } catch (err) { raw = String(e); }
+        } else if (e != null) raw = String(e);
+        raw = raw.replace(/^Error:\s*/i, '').replace(/\s+/g, ' ').trim();
+        if (!raw) return fallback || '未知错误';
+        if (raw.charAt(0) === '{' || raw.charAt(0) === '[') {
+            try {
+                var j = JSON.parse(raw);
+                var detail = '';
+                if (j && j.node_errors && typeof j.node_errors === 'object') {
+                    var nid = Object.keys(j.node_errors)[0];
+                    var ne = nid ? j.node_errors[nid] : null;
+                    var cls = ne && ne.class_type ? ne.class_type : (nid ? ('节点 ' + nid) : '');
+                    var err0 = ne && ne.errors && ne.errors[0];
+                    var em = (err0 && err0.message) || '';
+                    var ed = (err0 && err0.details) || '';
+                    var comb = em + ' ' + ed;
+                    if (cls) {
+                        if (/Value not in list/i.test(comb)) detail = cls + ' 参数值无效';
+                        else if (/Required input is missing/i.test(comb)) detail = cls + ' 缺少必填项';
+                        else if (em) detail = cls + '：' + em;
+                    } else if (em) detail = em;
+                }
+                if (!detail && j && j.error) {
+                    if (j.error.type === 'prompt_outputs_failed_validation' || /failed validation/i.test(j.error.message || '')) detail = '工作流校验失败';
+                    else if (j.error.message) detail = j.error.message;
+                }
+                raw = detail || '提交工作流失败';
+            } catch (err) {
+                if (/^[\{\[]/.test(raw)) raw = '提交工作流失败';
+            }
+        }
+        var rules = [
+            [/未找到在线的 ComfyUI|ECONNREFUSED|ECONNRESET|ETIMEDOUT/i, 'ComfyUI 未连接'],
+            [/等待超时|timeout/i, '等待超时'],
+            [/ComfyUI 执行出错/, 'ComfyUI 执行出错'],
+            [/请先在左侧选择一个内置工作流|未选择工作流/, '未选择工作流'],
+            [/没有激活的选区|没有选区|未设置选区|选区为空/, '没有设置选区'],
+            [/上传图片失败/, '上传图片失败'],
+            [/未取到.*结果图像|未获取到生成图片/, '未取到结果图像'],
+            [/读取批量图片失败/, '读取图片失败'],
+            [/面板无法读写本地文件|取不到 PS 临时目录|读取捕获文件失败/, 'Photoshop 通信失败'],
+            [/写入结果/, '写入结果失败'],
+            [/工作流数据格式无效|转换失败/, '工作流解析失败'],
+            [/Unexpected token|Unexpected end of JSON/i, '响应解析失败'],
+            [/请先选择平台/, '未选择 API 平台'],
+            [/请填写 API 地址和 Key/, '未填写 API 地址或 Key'],
+            [/请输入提示词/, '未填写提示词'],
+            [/API 返回非 JSON/, 'API 返回异常'],
+            [/账户余额不足|insufficient.*balance/i, 'API 余额不足'],
+            [/API Key 无效|unauthorized|invalid.*key/i, 'API Key 无效'],
+            [/请求过于频繁|rate.*limit|too.*many.*requests/i, 'API 请求过于频繁'],
+            [/模型不存在|model.*not.*found/i, '模型不存在']
+        ];
+        if (isApi && /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) return '网络请求失败';
+        if (!isApi && /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) return 'ComfyUI 未连接';
+        for (var i = 0; i < rules.length; i++) if (rules[i][0].test(raw)) return rules[i][1];
+        raw = raw.replace(/^ComfyUI 执行出错：\s*/, 'ComfyUI 执行出错：');
+        if (raw.length > 24) raw = raw.slice(0, 23) + '…';
+        return raw || fallback || '未知错误';
+    }
     // 批量任务计数：图片总数 + 当前第几张；total<=0 时隐藏
     function setBatchCounter(idx, total) {
         var el = $('batchCounter');
@@ -3480,21 +3547,34 @@
         return wf;
     }
 
+    var lastRunError = '';
     function run(tabHint) {
         // 批量任务分流：逐张处理本地图片，结果回存原目录，不写回 Photoshop（仅本地工作流标签页）
         if (state.batch.enabled && activeTabName() === 'workflow') {
-            if (!state.batch.files.length) { log('批量任务已开启，但还没有选择图片', 'err'); return; }
+            if (!state.batch.files.length) {
+                lastRunError = '未选择图片';
+                log('批量任务已开启，但还没有选择图片', 'err');
+                setStatus('失败：' + lastRunError);
+                return;
+            }
             runBatch();
             return;
         }
         setBatchCounter(0, 0);
         setBusy(true);
-        runCore(tabHint, null).then(function () {
+        runCore(tabHint, null).then(function (ok) {
             setBusy(false);
             setProgress(0);
-            setStatus('空闲');
-        }).catch(function () {
+            if (lastRunError) setStatus('失败：' + lastRunError);
+            else if (state.cancelling) setStatus('已取消');
+            else if (ok === false) setStatus('失败：启动失败');
+            else setStatus('空闲');
+        }).catch(function (e) {
             setBusy(false);
+            setProgress(0);
+            lastRunError = briefFailureReason(e, '启动失败');
+            log('✗ ' + (e && e.message ? e.message : e), 'err');
+            setStatus('失败：' + lastRunError);
         });
     }
 
@@ -3503,6 +3583,7 @@
         var total = snapshot.length;
         var ok = 0, fail = 0;
         var failed = [];
+        var lastBatchFail = '';
         state.cancelling = false;
         setBusy(true);
         setBatchCounter(1, total);
@@ -3518,10 +3599,11 @@
             try {
                 passed = await runCore(null, { file: item.file, b64: item.b64, outPath: outPath });
             } catch (e) {
+                lastRunError = briefFailureReason(e, '任务失败');
                 log('✗ ' + (e && e.message ? e.message : e), 'err');
                 passed = false;
             }
-            if (passed) ok++; else { fail++; failed.push(item); }
+            if (passed) ok++; else { fail++; failed.push(item); lastBatchFail = lastRunError || '任务失败'; }
         }
         log('→ 批量任务结束：成功 ' + ok + ' 张，失败 ' + fail + ' 张', fail ? 'err' : 'info');
         var wasCancelled = state.cancelling;
@@ -3543,10 +3625,14 @@
         setBatchCounter(0, 0);
         setBusy(false);
         setProgress(0);
-        setStatus('空闲');
+        if (wasCancelled) setStatus('已取消');
+        else if (fail > 0) setStatus((ok > 0 ? '部分失败：' : '失败：') + (lastBatchFail || '任务失败'));
+        else setStatus('空闲');
     }
 
     async function runCore(tabHint, batchInput) {
+        lastRunError = '';
+        state.cancelling = false;
         var batchMode = !!(batchInput && batchInput.file);
         var server = getServer();
         var source = $('source').value;
@@ -3559,9 +3645,22 @@
             source = 'active_layer';
         }
 
-        if (!state.ctx) { log('请先在左侧选择一个内置工作流', 'err'); return false; }
+        if (!state.ctx) {
+            lastRunError = '未选择工作流';
+            log('请先在左侧选择一个内置工作流', 'err');
+            setProgress(0);
+            setStatus('失败：' + lastRunError);
+            return false;
+        }
+        // 工作流含图片加载节点时必须选择取图模式，避免提交空图片导致 ComfyUI 校验失败
+        if (!batchMode && source === 'none' && state.ctx.loadNodes && state.ctx.loadNodes.length) {
+            lastRunError = '请选择取图模式';
+            log('✗ 当前工作流需要取图，请选择取图模式', 'err');
+            setProgress(0);
+            setStatus('失败：' + lastRunError);
+            return false;
+        }
         state.promptId = null;
-        state.cancelling = false;
         setProgress(3);
         setStatus('准备中…');
 
@@ -4245,7 +4344,11 @@
                     setProgress(100);
                     return true;
                 }
-                if (!results.length) { log('⚠ 仍未取到结果图像（请检查 ComfyUI 输出目录）', 'err'); return false; }
+                if (!results.length) {
+                    lastRunError = '未取到结果图像';
+                    log('⚠ 仍未取到结果图像（请检查 ComfyUI 输出目录）', 'err');
+                    return false;
+                }
                 for (var i = 0; i < results.length; i++) {
                     var r = results[i];
                     var isVideo = r.type === 'video' || /\.(webm|mp4|mov|avi|mkv|webp|gif)$/i.test(r.filename || '');
@@ -4281,8 +4384,17 @@
                 if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
                 setProgress(100);
                 log('✓ 全部完成！结果已回到 Photoshop', 'ok');
+                return true;
             } catch (e) {
-                log('✗ ' + (e && e.message ? e.message : e), 'err');
+                var errText = (e && e.message) ? e.message : (typeof e === 'string' ? e : String(e));
+                var wasCancel = !!state.cancelling || /^已取消$/.test(errText);
+                if (wasCancel) {
+                    lastRunError = '';
+                    log('→ 任务已取消', 'info');
+                } else {
+                    lastRunError = briefFailureReason(e, '启动失败');
+                    log('✗ ' + errText, 'err');
+                }
                 // 生成失败，强制停止实时联动
                 if (liveSyncTimer) {
                     clearInterval(liveSyncTimer);
@@ -4290,13 +4402,15 @@
                     lastB64Hash = '';
                     $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                     $('btnLivePaintSync').classList.remove('btn-danger');
-                    log('→ 已自动停止实时联动（生成失败）', 'info');
+                    log('→ 已自动停止实时联动' + (wasCancel ? '' : '（生成失败）'), 'info');
                 }
             } finally {
                 if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
                 state.promptId = null;
                 setProgress(0);
-                setStatus('空闲');
+                if (lastRunError) setStatus('失败：' + lastRunError);
+                else if (state.cancelling) setStatus('已取消');
+                else setStatus('空闲');
             }
     }
 
@@ -6567,7 +6681,7 @@
         async function apiGenerate() {
             var id = $('apiPlatform').value;
             var p = apiPlatforms.find(function (x) { return x.id === id; });
-            if (!p) { log('✗ 请先选择平台', 'err'); return; }
+            if (!p) { log('✗ 请先选择平台', 'err'); setStatus('失败：未选择 API 平台'); return; }
             // 保存当前表单到平台
             saveFormToPlatform(id);
 
@@ -6580,8 +6694,8 @@
             var height = parseInt($('apiHeight').value) || 1024;
             var count = parseInt($('apiCount').value) || 1;
 
-            if (!url || !apiKey) { log('✗ 请填写 API 地址和 Key', 'err'); return; }
-            if (!prompt) { log('✗ 请输入提示词', 'err'); return; }
+            if (!url || !apiKey) { log('✗ 请填写 API 地址和 Key', 'err'); setStatus('失败：未填写 API 地址或 Key'); return; }
+            if (!prompt) { log('✗ 请输入提示词', 'err'); setStatus('失败：未填写提示词'); return; }
 
             // 自动取图
             var autoCapture = $('apiAutoCapture') ? $('apiAutoCapture').value : 'active_layer';
@@ -6673,7 +6787,7 @@
                 } catch (e) {
                     // API 返回非 JSON 格式，显示原始响应
                     log('✗ API 返回非 JSON 格式（HTTP ' + resp.status + '）: ' + respText.substring(0, 200), 'err');
-                    setStatus('失败');
+                    setStatus('失败：API 返回异常');
                     return;
                 }
                 // 检查 API 返回的错误码
@@ -6692,7 +6806,7 @@
                         errMsg = '模型不存在或不支持';
                     }
                     log('✗ API 错误: ' + errMsg, 'err');
-                    setStatus('失败');
+                    setStatus('失败：' + briefFailureReason(errMsg, 'API 错误', { api: true }));
                     return;
                 }
                 if (result.error) throw new Error(result.error.message || 'API 错误');
@@ -6774,10 +6888,11 @@
             } catch (e) {
                 if (e.name === 'AbortError') {
                     log('→ 已取消 API 生成', 'info');
+                    setStatus('已取消');
                 } else {
                     log('✗ 生成失败: ' + (e.message || e), 'err');
+                    setStatus('失败：' + briefFailureReason(e, '生成失败', { api: true }));
                 }
-                setStatus('失败');
                 setProgress(0);
                 state.apiAbortController = null;
             } finally {
