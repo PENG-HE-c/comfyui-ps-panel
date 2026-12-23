@@ -387,6 +387,7 @@ body::-webkit-scrollbar-thumb,
 .flame { position: absolute; top: -15px; right: 0px; height: 36px; width: auto; display: none; pointer-events: none; }
 .progress-wrap.animate .flame { display: block; }
 .progress-status { margin-top: 6px; font-size: 11px; color: #a0a8c0; min-height: 16px; font-family: Consolas, monospace; margin-bottom: -4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px; }
+.progress-status.status-failed { color: #ff4d4f !important; }
 .hidden { display: none; }
 
 .hint { font-size: 11px; color: #7f7f8c; line-height: 1.6; }

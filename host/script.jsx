@@ -369,10 +369,12 @@ function psCapture(mode, outPath, keepSelection) {
         soloLayer(src, layer);
         doc2 = src;
     } else if (mode === 'selected_area') {
-        if (!src.selection.bounds) throw new Error('没有激活的选区');
-        var bb = src.selection.bounds;
+        var bb = null;
+        try { bb = src.selection.bounds; } catch (eSel) { bb = null; }
+        if (!bb || bb.length < 4) throw new Error('没有设置选区');
         w = Math.ceil(bb[2].value - bb[0].value);
         h = Math.ceil(bb[3].value - bb[1].value);
+        if (w < 1 || h < 1) throw new Error('没有设置选区');
         ox = bb[0].value; oy = bb[1].value;
         copySelection(src, true);   // 合并拷贝优先，失败回退活动图层
         doc2 = app.documents.add(w, h, src.resolution, 'ps_export', NewDocumentMode.RGB, DocumentFill.TRANSPARENT);

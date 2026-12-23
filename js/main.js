@@ -728,7 +728,12 @@
     }
     function setStatus(txt) {
         var el = $('progressStatus');
-        if (el) el.textContent = txt || '';
+        if (!el) return;
+        var text = txt || '';
+        var failed = /^(部分)?失败/.test(text);
+        el.textContent = text;
+        if (el.classList) el.classList.toggle('status-failed', failed);
+        el.title = failed ? text : '';
     }
     // 从异常中提取简短可读的失败原因，用于状态栏“空闲”位置的失败提示
     function briefFailureReason(e, fallback, opts) {
@@ -4391,6 +4396,9 @@
                 if (wasCancel) {
                     lastRunError = '';
                     log('→ 任务已取消', 'info');
+                } else if (source === 'selected_area' && /没有这种元素|No such element|没有激活的选区|没有设置选区/i.test(errText)) {
+                    lastRunError = '没有设置选区';
+                    log('✗ ' + errText, 'err');
                 } else {
                     lastRunError = briefFailureReason(e, '启动失败');
                     log('✗ ' + errText, 'err');
