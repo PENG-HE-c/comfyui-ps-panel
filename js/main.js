@@ -5533,29 +5533,132 @@
     $('customTextDim').oninput = applyCustomTheme;
 
     // ---------- 字体选择功能 ----------
+    // 只按需读取字体文件的表头与 name 表，解析出真正的 font-family 名称（而不是文件名）
+    function readBufferAt(fs, fd, pos, len) {
+        if (len <= 0) return Buffer.alloc(0);
+        var buf = Buffer.alloc(len);
+        var read = 0;
+        try { read = fs.readSync(fd, buf, 0, len, pos); } catch (e) { return Buffer.alloc(0); }
+        return read > 0 ? buf.slice(0, read) : Buffer.alloc(0);
+    }
+    function parseSfntFamilies(fs, fd, baseOffset) {
+        var hdr = readBufferAt(fs, fd, baseOffset, 12);
+        if (hdr.length < 12) return [];
+        var numTables = hdr.readUInt16BE(4);
+        if (!numTables || numTables > 100) return [];
+        var recs = readBufferAt(fs, fd, baseOffset + 12, numTables * 16);
+        var nameOffset = -1, nameLength = 0;
+        for (var i = 0; i + 16 <= recs.length; i += 16) {
+            if (recs.toString('ascii', i, i + 4) === 'name') {
+                nameOffset = recs.readUInt32BE(i + 8);
+                nameLength = recs.readUInt32BE(i + 12);
+                break;
+            }
+        }
+        if (nameOffset < 0 || !nameLength) return [];
+        var data = readBufferAt(fs, fd, nameOffset, Math.min(nameLength, 1048576));
+        if (data.length < 6) return [];
+        var count = data.readUInt16BE(2);
+        var strOffset = data.readUInt16BE(4);
+        var bestFam = '', bestFamScore = -1;
+        var bestTypo = '', bestTypoScore = -1;
+        for (var j = 0; j < count; j++) {
+            var p = 6 + j * 12;
+            if (p + 12 > data.length) break;
+            var platform = data.readUInt16BE(p);
+            var encoding = data.readUInt16BE(p + 2);
+            var language = data.readUInt16BE(p + 4);
+            var nameId = data.readUInt16BE(p + 6);
+            var len = data.readUInt16BE(p + 8);
+            var off = data.readUInt16BE(p + 10);
+            if (nameId !== 1 && nameId !== 16) continue;
+            var start = strOffset + off;
+            if (start + len > data.length || len <= 0) continue;
+            var raw = data.slice(start, start + len);
+            var s = '';
+            if (platform === 3 && (encoding === 0 || encoding === 1 || encoding === 10)) {
+                var swapped = Buffer.from(raw);
+                for (var k = 0; k + 1 < swapped.length; k += 2) {
+                    var tmp = swapped[k];
+                    swapped[k] = swapped[k + 1];
+                    swapped[k + 1] = tmp;
+                }
+                s = swapped.toString('utf16le');
+            } else if (platform === 1 && encoding === 0) {
+                s = raw.toString('latin1');
+            } else {
+                continue;
+            }
+            s = String(s).replace(/\0/g, '').trim();
+            if (!s) continue;
+            var score = 0;
+            if (platform === 3) score = (language === 0x0409) ? 100 : (Math.floor(language / 256) === 4 ? 80 : 10);
+            else score = 5;
+            if (nameId === 16) {
+                if (score > bestTypoScore) { bestTypo = s; bestTypoScore = score; }
+            } else if (score > bestFamScore) {
+                bestFam = s; bestFamScore = score;
+            }
+        }
+        var fam = bestTypo || bestFam;
+        return fam ? [fam] : [];
+    }
     function getSystemFonts() {
-        var fonts = [];
+        var result = { families: [], legacyMap: {} };
         try {
-            // 尝试用 Node.js 读取 Windows 字体目录
-            if (typeof require !== 'undefined') {
-                var fs = require('fs');
-                var fontDir = 'C:/Windows/Fonts/';
-                var files = fs.readdirSync(fontDir);
-                var fontNames = {};
+            if (typeof require === 'undefined') return result;
+            var fs = require('fs');
+            var localAppData = (typeof process !== 'undefined' && process.env) ? (process.env.LOCALAPPDATA || '') : '';
+            var dirs = ['C:/Windows/Fonts/', (localAppData ? localAppData + '/Microsoft/Windows/Fonts/' : '')];
+            var familyMap = {};
+            var legacyMap = {};
+            dirs.forEach(function (dir) {
+                if (!dir) return;
+                var files;
+                try { files = fs.readdirSync(dir); } catch (e) { return; }
                 files.forEach(function (f) {
-                    // 只取 ttf/otf/ttc 文件
-                    if (/\.(ttf|otf|ttc)$/i.test(f)) {
-                        // 去掉扩展名，保留完整字体名
-                        var name = f.replace(/\.(ttf|otf|ttc)$/i, '');
-                        fontNames[name] = true;
+                    if (!/\.(ttf|otf|ttc)$/i.test(f)) return;
+                    var full = dir.replace(/\/+$/, '') + '/' + f;
+                    var fd = -1;
+                    try {
+                        fd = fs.openSync(full, 'r');
+                        var head = readBufferAt(fs, fd, 0, 12);
+                        if (head.length < 12) return;
+                        var offsets = [];
+                        if (head.toString('ascii', 0, 4) === 'ttcf') {
+                            var num = head.readUInt32BE(8);
+                            if (num > 0 && num <= 64) {
+                                var offBuf = readBufferAt(fs, fd, 12, num * 4);
+                                for (var i = 0; i + 4 <= offBuf.length; i += 4) offsets.push(offBuf.readUInt32BE(i));
+                            }
+                        } else {
+                            offsets.push(0);
+                        }
+                        var fams = [];
+                        offsets.forEach(function (off) { fams = fams.concat(parseSfntFamilies(fs, fd, off)); });
+                        var seen = {};
+                        var primary = '';
+                        fams.forEach(function (name) {
+                            if (!name) return;
+                            var key = name.toLowerCase();
+                            if (seen[key]) return;
+                            seen[key] = true;
+                            if (!primary) primary = name;
+                            if (!familyMap[key]) familyMap[key] = name;
+                        });
+                        var stem = f.replace(/\.(ttf|otf|ttc)$/i, '').toLowerCase();
+                        if (primary && !legacyMap[stem]) legacyMap[stem] = primary;
+                    } catch (e) {} finally {
+                        if (fd >= 0) { try { fs.closeSync(fd); } catch (e) {} }
                     }
                 });
-                fonts = Object.keys(fontNames).sort();
-            }
+            });
+            result.families = Object.keys(familyMap).map(function (k) { return familyMap[k]; }).sort(function (a, b) { return a.localeCompare(b); });
+            result.legacyMap = legacyMap;
         } catch (e) {
             console.log('获取系统字体失败:', e);
         }
-        return fonts;
+        return result;
     }
 
     function applyFont(fontName) {
@@ -5566,7 +5669,8 @@
             document.head.appendChild(style);
         }
         if (fontName && fontName !== 'default') {
-            style.textContent = '* { font-family: "' + fontName + '", sans-serif !important; }';
+            var safeName = String(fontName).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+            style.textContent = '* { font-family: "' + safeName + '", sans-serif !important; }';
         } else {
             style.textContent = '';
         }
@@ -5574,7 +5678,8 @@
 
     // 加载系统字体到下拉框
     (function initFonts() {
-        var fonts = getSystemFonts();
+        var fontInfo = getSystemFonts();
+        var fonts = fontInfo.families || [];
         var select = $('fontSelect');
         // 清空原有选项
         select.innerHTML = '';
@@ -5621,6 +5726,13 @@
             'Batang': '바탕（韩）'
         };
 
+        var installedLookup = {};
+        fonts.forEach(function (f) { installedLookup[f.toLowerCase()] = f; });
+        function findInstalled(name) { return installedLookup[String(name).toLowerCase()] || null; }
+        var chineseFontNamesLower = {};
+        Object.keys(chineseFontNames).forEach(function (k) { chineseFontNamesLower[k.toLowerCase()] = chineseFontNames[k]; });
+        function chineseDisplayName(f) { return chineseFontNames[f] || chineseFontNamesLower[String(f).toLowerCase()] || f; }
+
         // 默认字体
         var defaultOpt = document.createElement('option');
         defaultOpt.value = 'default';
@@ -5632,36 +5744,36 @@
         chineseGroup.label = '中文字体';
         select.appendChild(chineseGroup);
 
-        // 常用中文字体
+        // 中文字体关键词
+        var chineseKeywords = ['msyh', 'simsun', 'simhei', 'simkai', 'simfang', 'msjh', 'pingfang', 'noto sans cjk', 'noto sans sc', 'noto serif sc', 'deng', 'fangsong', 'kaiti', 'song', 'hei', 'kai', 'fang', 'yuan', 'lishu', 'yahei', 'jhenghei', 'ms gothic', 'ms pgothic', 'ms ui gothic', 'yu gothic', 'mincho', 'mingliu', 'stsong', 'stkaiti', 'stfangsong', 'sthei', 'stcaiyun', 'sthupo', 'stliti', 'stxinwei', 'stxihei', 'stxingkai', 'hannotate', 'hansei', 'malgun', 'gulim', 'dotum', 'batang', 'fzshu', 'fzyao', 'youyuan', 'huawen', 'alibaba', 'puhuiti', 'dream han', 'han serif', 'han sans', 'harmonyos sans sc', 'harmonyos sans tc', 'oppo sans', 'lxgw', 'wenquanyi'];
+        function isChineseFont(f) {
+            var lower = String(f).toLowerCase();
+            return chineseKeywords.some(function (ck) { return lower.indexOf(ck) >= 0; });
+        }
+
+        // 常用中文字体（仅列出本机真实安装的字体，避免选中后回退到默认字体）
         var commonChinese = ['Microsoft YaHei', 'SimSun', 'SimHei', 'KaiTi', 'FangSong', 'Microsoft JhengHei', 'PingFang SC', 'Noto Sans CJK SC'];
+        var addedChinese = {};
         commonChinese.forEach(function (f) {
+            var actual = findInstalled(f);
+            if (!actual) return;
+            var key = actual.toLowerCase();
+            if (addedChinese[key]) return;
+            addedChinese[key] = true;
             var opt = document.createElement('option');
-            opt.value = f;
-            opt.textContent = chineseFontNames[f] || f;
+            opt.value = actual;
+            opt.textContent = chineseDisplayName(actual);
             chineseGroup.appendChild(opt);
         });
 
-        // 中文字体关键词
-        var chineseKeywords = ['msyh', 'simsun', 'simhei', 'simkai', 'simfang', 'msjh', 'pingfang', 'noto sans cjk', 'noto sans sc', 'noto serif sc', 'deng', 'fangsong', 'kaiti', 'song', 'hei', 'kai', 'fang', 'yuan', 'lishu', 'yahei', 'jhenghei', 'gothic', 'mincho', 'mingliu', 'stsong', 'stkaiti', 'stfangsong', 'sthei', 'hannotate', 'hansei', 'malgun', 'gulim', 'dotum', 'batang', 'fzshu', 'fzyao', 'youyuan', 'huawen'];
-
-        // 清理字体名：去掉字重后缀
-        function cleanFontName(name) {
-            return name.replace(/-(Regular|Bold|Italic|Light|Medium|Thin|Black|Heavy|ExtraLight|SemiBold|DemiBold|Condensed|VF)$/i, '');
-        }
-
         // 系统中文字体
-        var addedChinese = {};
-        commonChinese.forEach(function (f) { addedChinese[f.toLowerCase()] = true; });
         fonts.forEach(function (f) {
-            var lower = f.toLowerCase();
-            var cleaned = cleanFontName(lower);
-            var isChinese = chineseKeywords.some(function (ck) { return cleaned.indexOf(ck) >= 0; });
-            if (isChinese && !addedChinese[cleaned]) {
-                addedChinese[cleaned] = true;
-                var displayName = chineseFontNames[f] || chineseFontNames[cleanFontName(f)] || cleanFontName(f);
+            var key = f.toLowerCase();
+            if (isChineseFont(f) && !addedChinese[key]) {
+                addedChinese[key] = true;
                 var opt = document.createElement('option');
                 opt.value = f;
-                opt.textContent = displayName;
+                opt.textContent = chineseDisplayName(f);
                 chineseGroup.appendChild(opt);
             }
         });
@@ -5671,33 +5783,51 @@
         englishGroup.label = '英文字体';
         select.appendChild(englishGroup);
 
-        // 常用英文字体
+        // 常用英文字体（仅列出本机真实安装的字体）
         var commonEnglish = ['Arial', 'Helvetica', 'Times New Roman', 'Courier New', 'Verdana', 'Georgia', 'Tahoma', 'Trebuchet MS', 'Segoe UI'];
+        var addedEnglish = {};
         commonEnglish.forEach(function (f) {
+            var actual = findInstalled(f);
+            if (!actual) return;
+            var key = actual.toLowerCase();
+            if (addedEnglish[key]) return;
+            addedEnglish[key] = true;
             var opt = document.createElement('option');
-            opt.value = f;
-            opt.textContent = f;
+            opt.value = actual;
+            opt.textContent = actual;
             englishGroup.appendChild(opt);
         });
 
         // 系统英文字体
-        var addedEnglish = {};
-        commonEnglish.forEach(function (f) { addedEnglish[f.toLowerCase()] = true; });
         fonts.forEach(function (f) {
-            var lower = f.toLowerCase();
-            var cleaned = cleanFontName(lower);
-            var isChinese = chineseKeywords.some(function (ck) { return cleaned.indexOf(ck) >= 0; });
-            if (!isChinese && !addedEnglish[cleaned]) {
-                addedEnglish[cleaned] = true;
+            var key = f.toLowerCase();
+            if (!isChineseFont(f) && !addedEnglish[key]) {
+                addedEnglish[key] = true;
                 var opt = document.createElement('option');
                 opt.value = f;
-                opt.textContent = cleanFontName(f);
+                opt.textContent = f;
                 englishGroup.appendChild(opt);
             }
         });
 
-        // 恢复保存的字体
+        // 恢复保存的字体：兼容旧版本保存的文件名（如 msyh、segoeui）并迁移为真实字体名
         var savedFont = localStorage.getItem('comfyui-font') || 'default';
+        function hasFontOption(v) {
+            return Array.prototype.some.call(select.options, function (o) { return o.value === v; });
+        }
+        if (savedFont !== 'default' && !hasFontOption(savedFont)) {
+            var legacyMap = fontInfo.legacyMap || {};
+            var mapped = legacyMap[String(savedFont).toLowerCase()];
+            if (mapped && hasFontOption(mapped)) {
+                savedFont = mapped;
+            } else {
+                savedFont = 'default';
+            }
+            try {
+                localStorage.setItem('comfyui-font', savedFont);
+                if (window.__prefsFlush) window.__prefsFlush(['comfyui-font']);
+            } catch (e) {}
+        }
         select.value = savedFont;
         applyFont(savedFont);
     })();
