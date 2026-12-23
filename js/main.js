@@ -767,8 +767,6 @@
             s.overrideSel = $('overrideSel') ? $('overrideSel').value : 'auto';
             s.promptSel = $('promptSel') ? $('promptSel').value : 'auto';
             if ($('randomSeed')) s.randomSeed = $('randomSeed').checked;
-            if ($('aspectRatioSel')) s.aspectRatio = $('aspectRatioSel').value;
-            if ($('megapixelsSel')) s.megapixels = $('megapixelsSel').value;
             // API 设置持久化
             if ($('apiPlatform')) s.apiPlatform = $('apiPlatform').value;
             if ($('apiUrl')) s.apiUrl = $('apiUrl').value;
@@ -791,9 +789,7 @@
         // 提示词不随重启保留：启动后由 selectWorkflow 重新填入该工作流的默认提示词
         if (s.wfSel) state.wfName = s.wfSel;
         if (typeof s.randomSeed === 'boolean' && $('randomSeed')) $('randomSeed').checked = s.randomSeed;
-        // 恢复视频分辨率设置
-        if (s.aspectRatio && $('aspectRatioSel')) $('aspectRatioSel').value = s.aspectRatio;
-        if (s.megapixels && $('megapixelsSel')) $('megapixelsSel').value = s.megapixels;
+        // 分辨率设置按工作流分别记忆，在 selectWorkflow 中恢复
         // 恢复 API 设置
         if (s.apiPlatform && $('apiPlatform')) $('apiPlatform').value = s.apiPlatform;
         if (s.apiUrl && $('apiUrl')) $('apiUrl').value = s.apiUrl;
@@ -830,6 +826,16 @@
     function loadSource(name) {
         try { return localStorage.getItem(sourceKey(name)) || ''; } catch (e) { return ''; }
     }
+    // 分辨率（宽高比 / 百万像素）：按工作流分别记忆
+    function resolutionKey(name) { return 'comfyui-resolution:' + (name || ''); }
+    function saveResolution(name, aspect, megapixels) {
+        if (!name) return;
+        try { localStorage.setItem(resolutionKey(name), JSON.stringify({ aspect: aspect || '', megapixels: megapixels || '' })); } catch (e) {}
+    }
+    function loadResolution(name) {
+        if (!name) return null;
+        try { return JSON.parse(localStorage.getItem(resolutionKey(name)) || 'null'); } catch (e) { return null; }
+    }
 
     function applyComplexSettings() {
         var s = state._saved || {};
@@ -853,6 +859,7 @@
             $('promptSel').addEventListener('change', function () {
                 savePromptSel(state.localWfName || state.wfName, this.value);
                 saveSettings();
+                syncPromptTextFromSelectedNode();
             });
         }
         // 自定义提示词节点 ID：按工作流记录（输入即存，清空也会记住）
@@ -860,6 +867,11 @@
             ['change', 'input', 'blur'].forEach(function (ev) {
                 $('promptNodeCustom').addEventListener(ev, function () {
                     savePromptCustom(state.localWfName || state.wfName, this.value);
+                });
+            });
+            ['change', 'blur'].forEach(function (ev) {
+                $('promptNodeCustom').addEventListener(ev, function () {
+                    syncPromptTextFromSelectedNode();
                 });
             });
         }
@@ -925,13 +937,11 @@
         selectWorkflow(pick, 'workflow');
     }
 
-    // 读取工作流自带的默认提示词（取推荐提示词节点的第一个字符串 widget）
-    function defaultPromptOf(ctx, primary) {
+    // 读取指定节点自带的默认提示词（首个非空字符串 widget）
+    function promptTextOfNode(ctx, id) {
+        if (!ctx || !id) return '';
         try {
-            var ps = window.Graph2API.promptSourcesOf(ctx, primary);
-            var pid = ps.length ? ps[ps.length - 1] : (window.Graph2API.listPromptNodes(ctx)[0] || null);
-            if (!pid) return '';
-            var node = ctx.nodes.filter(function (n) { return String(n.id) === String(pid); })[0];
+            var node = (ctx.nodes || []).filter(function (n) { return String(n.id) === String(id); })[0];
             if (!node) return '';
             var vals = node.widgets_values || [];
             if (typeof vals[0] === 'string' && vals[0].trim()) return vals[0];
@@ -944,6 +954,53 @@
             }
         } catch (e) {}
         return '';
+    }
+    function autoPromptNodeId(ctx, primary) {
+        try {
+            var ps = window.Graph2API.promptSourcesOf(ctx, primary);
+            if (ps.length) return ps[ps.length - 1];
+            var all = window.Graph2API.listPromptNodes(ctx);
+            return all.length ? all[0] : '';
+        } catch (e) { return ''; }
+    }
+    function currentPromptNodeId() {
+        var custom = '';
+        try { custom = ($('promptNodeCustom') && $('promptNodeCustom').value || '').trim(); } catch (e) {}
+        if (custom) return custom;
+        var sel = '';
+        try { sel = ($('promptSel') && $('promptSel').value) || ''; } catch (e) {}
+        return (sel && sel !== 'auto') ? sel : '';
+    }
+    // 读取工作流自带的默认提示词：优先当前选中/自定义的提示词节点，否则按自动目标节点取值
+    function defaultPromptOf(ctx, primary, nodeId) {
+        try {
+            var want = nodeId || '';
+            if (want) {
+                var exists = (ctx.nodes || []).some(function (n) { return String(n.id) === String(want); });
+                if (exists) return promptTextOfNode(ctx, want);
+            }
+            return promptTextOfNode(ctx, autoPromptNodeId(ctx, primary));
+        } catch (e) {}
+        return '';
+    }
+    // 切换提示词节点 / 自定义节点 ID 后，把输入框内容同步为该节点的默认提示词
+    function syncPromptTextFromSelectedNode() {
+        try {
+            var ptext = $('promptText');
+            if (!ptext || ptext.disabled || activeTabName() !== 'workflow' || !state.ctx) return;
+            var prim = window.Graph2API.primarySave(state.ctx);
+            var selId = currentPromptNodeId();
+            var def = defaultPromptOf(state.ctx, prim, selId);
+            var changed = ptext.value !== def;
+            ptext.value = def;
+            var wf = state.localWfName || state.wfName;
+            if (wf) {
+                state.promptByWf = state.promptByWf || {};
+                state.promptByWf[wf] = def;
+            }
+            var target = selId || autoPromptNodeId(state.ctx, prim);
+            if (changed && target) log('→ 已显示节点 ' + target + ' 的默认提示词', 'info');
+        } catch (e) {}
     }
 
     // 实时绘画提示词输入框：重启后首次进入填该工作流默认提示词；切换实时工作流恢复该工作流上次的提示词
@@ -1355,7 +1412,7 @@
             var ptextEl = $('promptText');
             if (ptextEl && !state.suppressPromptReset) {
                 if (!state.promptInitDone) {
-                    var defPrompt0 = defaultPromptOf(ctx, primary);
+                    var defPrompt0 = defaultPromptOf(ctx, primary, currentPromptNodeId());
                     ptextEl.value = defPrompt0;
                     state.promptInitDone = true;
                     if (defPrompt0) log('→ 已显示工作流默认提示词（' + defPrompt0.replace(/\s+/g, ' ').slice(0, 20) + '…）', 'info');
@@ -1365,7 +1422,7 @@
                         ptextEl.value = memo;
                         log('→ 已恢复该工作流上次的提示词', 'info');
                     } else {
-                        var defPrompt = defaultPromptOf(ctx, primary);
+                        var defPrompt = defaultPromptOf(ctx, primary, currentPromptNodeId());
                         ptextEl.value = defPrompt;
                         if (defPrompt) log('→ 已显示工作流默认提示词（' + defPrompt.replace(/\s+/g, ' ').slice(0, 20) + '…）', 'info');
                     }
@@ -1739,34 +1796,35 @@
                 var wv = resNode.widgets_values;
                 // 宽高比选项（与 ComfyUI ResolutionSelector 节点一致）
                 var aspectRatios = ['1:1 (Square)', '2:3 (Portrait Photo)', '3:2 (Photo)', '3:4 (Portrait Standard)', '4:3 (Standard)', '9:16 (Portrait Widescreen)', '16:9 (Widescreen)', '21:9 (Ultrawide)'];
-                // 直接从 localStorage 读取最新的宽高比设置（切换工作流时不改变）
-                var savedAspect = null;
-                try { savedAspect = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}').aspectRatio; } catch (e) {}
+                // 读取该工作流自己保存的分辨率设置（没有则用工作流节点当前值）
+                var savedRes = loadResolution(name) || {};
+                var savedAspect = aspectRatios.indexOf(savedRes.aspect) >= 0 ? savedRes.aspect : null;
                 aspectRatios.forEach(function (ar) {
                     var opt = document.createElement('option');
                     opt.value = ar;
                     opt.textContent = ar;
-                    // 优先用保存的值，没有才用工作流当前值
+                    // 优先用该工作流保存的值，没有才用工作流当前值
                     if (savedAspect === ar) opt.selected = true;
                     else if (!savedAspect && wv[0] === ar) opt.selected = true;
                     aspectSel.appendChild(opt);
                 });
                 // 百万像素选项
                 var megapixels = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
-                var savedMega = null;
-                try { savedMega = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}').megapixels; } catch (e) {}
+                var savedMega = savedRes.megapixels === undefined || savedRes.megapixels === null || savedRes.megapixels === '' ? null : parseFloat(savedRes.megapixels);
+                if (savedMega !== null && (isNaN(savedMega) || !megapixels.some(function (mp) { return Math.abs(savedMega - mp) < 0.01; }))) savedMega = null;
                 megapixels.forEach(function (mp) {
                     var opt = document.createElement('option');
                     opt.value = mp;
                     opt.textContent = mp + ' MP';
-                    // 优先用保存的值，没有才用工作流当前值
-                    if (savedMega && Math.abs(parseFloat(savedMega) - mp) < 0.01) opt.selected = true;
-                    else if (!savedMega && Math.abs(wv[1] - mp) < 0.01) opt.selected = true;
+                    // 优先用该工作流保存的值，没有才用工作流当前值
+                    if (savedMega !== null && Math.abs(savedMega - mp) < 0.01) opt.selected = true;
+                    else if (savedMega === null && Math.abs(wv[1] - mp) < 0.01) opt.selected = true;
                     megaSel.appendChild(opt);
                 });
-                // 绑定 change 事件保存设置
-                aspectSel.onchange = saveSettings;
-                megaSel.onchange = saveSettings;
+                // 绑定 change 事件：按工作流保存分辨率设置
+                var saveResForWf = function () { saveResolution(name, aspectSel.value, megaSel.value); };
+                aspectSel.onchange = saveResForWf;
+                megaSel.onchange = saveResForWf;
             }
         } else {
             resBlock.style.display = 'none';
@@ -1957,6 +2015,7 @@
         $('promptNodeCustom').value = '';
         savePromptCustom(state.localWfName || state.wfName, '');
         saveSettings();
+        syncPromptTextFromSelectedNode();
         log('已清空自定义提示词节点 ID', 'info');
     };
 
