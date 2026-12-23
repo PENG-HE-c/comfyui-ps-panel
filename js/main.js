@@ -2890,6 +2890,8 @@
         return Promise.resolve().then(next);
     }
 
+    var comfyStarting = false;
+    var comfyStopping = false;
     $('btnStartComfy').onclick = function () {
         try {
             log('→ 启动 ComfyUI…', 'info');
@@ -2946,6 +2948,8 @@
             }
 
             $('startProgressText').textContent = '正在发送启动命令…';
+            comfyStarting = true;
+            refreshMergedComfyButton();
 
             // 检测 git（仅独立部署需要，桌面版自带运行环境）
             var gitExe = '';
@@ -3043,7 +3047,7 @@
                         setTimeout(function () { $('startProgress').style.display = 'none'; }, 2000);
                         clearInterval(statusInterval);
                         clearInterval(logInterval);
-                        checkComfyStatus();
+                        checkComfyStatus(true);
                     })
                     .catch(function () {});
             }, 2000);
@@ -3052,9 +3056,13 @@
             setTimeout(function () {
                 clearInterval(logInterval);
                 clearInterval(statusInterval);
+                comfyStarting = false;
+                refreshMergedComfyButton();
                 checkComfyStatus();
             }, inst.mode === 'desktop' ? 180000 : 90000);
         } catch (e) {
+            comfyStarting = false;
+            refreshMergedComfyButton();
             log('✗ 启动失败: ' + (e.message || e), 'err');
         }
     };
@@ -3062,6 +3070,8 @@
     $('btnStopComfy').onclick = function () {
         try {
             log('→ 结束 ComfyUI…', 'info');
+            comfyStopping = true;
+            refreshMergedComfyButton();
 
             // 立刻给出“正在结束”的状态，别让旧的“已连接”一直挂着
             try {
@@ -3118,6 +3128,8 @@
                     } else {
                         log('✗ 没有找到正在运行的 ComfyUI 进程（可能不是用本目录启动的，或已经退出了）', 'err');
                     }
+                    comfyStopping = false;
+                    refreshMergedComfyButton();
                     // 再按真实探测确认一次（服务确实没了就保持红色；如果还有别的实例则改回已连接）
                     checkComfyStatus(true);
                 });
@@ -3139,10 +3151,14 @@
                 if (stopCheckCount >= 8) {
                     clearInterval(stopInterval);
                     $('startProgress').style.display = 'none';
+                    comfyStopping = false;
+                    refreshMergedComfyButton();
                     checkComfyStatus(true);
                 }
             }, 1500);
         } catch (e) {
+            comfyStopping = false;
+            refreshMergedComfyButton();
             $('startProgress').style.display = 'none';
             log('✗ 结束失败: ' + (e.message || e), 'err');
         }
@@ -3193,6 +3209,7 @@
             statusLastOkAt = Date.now();
             diag('status#' + my + ' ok ' + base);
             setStatus('本地ComfyUI已连接 · ' + String(base).replace(/^https?:\/\//, ''), '#27ae60', '1');
+            if (comfyStarting) { comfyStarting = false; refreshMergedComfyButton(); }
         };
         var markBad = function () {
             diag('status#' + my + ' offline');
@@ -4236,9 +4253,12 @@
     // 忙碌状态：运行中禁用”运行”、启用”取消”；空闲反之
     var runTimer = null;
     var runStart = 0;
+    var taskBusy = false;
     function setBusy(busy) {
+        taskBusy = !!busy;
         $('btnRun').disabled = busy;
         $('btnCancel').disabled = !busy;
+        refreshMergedTaskButton();
         var anim = $('loadingAnim');
         var stat = $('loadingStatic');
         if (anim) anim.style.display = busy ? 'inline-block' : 'none';
@@ -4274,6 +4294,7 @@
             setBusy(false);
             state.apiAbortController = null;
             $('btnCancel').disabled = true;
+            refreshMergedTaskButton();
             return;
         }
         // 忙碌中即可取消：提交前/上传中/批次间隙 promptId 可能为空，不应拦截
@@ -4288,6 +4309,7 @@
             window.ComfyUI.deleteQueue(srv, state.promptId).catch(function () {});
         }
         $('btnCancel').disabled = true;
+        refreshMergedTaskButton();
     };
 
     // 刷新工作流列表
@@ -4684,6 +4706,157 @@
     };
     applyLogVisibility(isLogVisible(), false);
 
+    // 合并启停键：将 ComfyUI 启停与任务启停分别合并为单个按钮，状态持久化
+    var MERGE_TOGGLES_KEY = 'comfyui-merge-toggles';
+    var MERGE_START_COLOR_KEY = 'comfyui-merge-start-color';
+    var MERGE_STOP_COLOR_KEY = 'comfyui-merge-stop-color';
+    var MERGE_START_COLOR_DEFAULT = '#2e9e5b';
+    var MERGE_STOP_COLOR_DEFAULT = '#8a2f2f';
+    function isMergeTogglesEnabled() {
+        return localStorage.getItem(MERGE_TOGGLES_KEY) === '1';
+    }
+    function normalizeMergeColor(v, fallback) {
+        return /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : fallback;
+    }
+    function getMergeStartColor() {
+        return normalizeMergeColor(localStorage.getItem(MERGE_START_COLOR_KEY), MERGE_START_COLOR_DEFAULT);
+    }
+    function getMergeStopColor() {
+        return normalizeMergeColor(localStorage.getItem(MERGE_STOP_COLOR_KEY), MERGE_STOP_COLOR_DEFAULT);
+    }
+    function setMergedButtonColor(btn, color) {
+        if (!btn) return;
+        btn.style.setProperty('background', color, 'important');
+        btn.style.setProperty('border-color', color, 'important');
+        btn.style.setProperty('color', '#ffffff', 'important');
+    }
+    function syncMergeColorInputs() {
+        var s = $('mergeStartColor'), p = $('mergeStopColor');
+        if (s) s.value = getMergeStartColor();
+        if (p) p.value = getMergeStopColor();
+    }
+    function onMergeColorChange() {
+        var s = $('mergeStartColor'), p = $('mergeStopColor');
+        if (s) localStorage.setItem(MERGE_START_COLOR_KEY, normalizeMergeColor(s.value, MERGE_START_COLOR_DEFAULT));
+        if (p) localStorage.setItem(MERGE_STOP_COLOR_KEY, normalizeMergeColor(p.value, MERGE_STOP_COLOR_DEFAULT));
+        refreshMergedComfyButton();
+        refreshMergedTaskButton();
+    }
+    function refreshMergedComfyButton() {
+        var btn = $('btnComfyToggle');
+        if (!btn) return;
+        var online = false;
+        try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
+        var stopping = !!comfyStopping;
+        var starting = !!comfyStarting;
+        var showStop = stopping || (!starting && online);
+        btn.classList.remove('success', 'danger');
+        if (showStop) {
+            btn.classList.add('danger');
+            btn.textContent = '⏹️ 结束 ComfyUI';
+            btn.title = '结束本地 ComfyUI';
+        } else {
+            btn.classList.add('success');
+            btn.textContent = '🚀 启动 ComfyUI';
+            btn.title = '启动本地 ComfyUI';
+        }
+        btn.disabled = starting || stopping;
+        setMergedButtonColor(btn, showStop ? getMergeStopColor() : getMergeStartColor());
+    }
+    function refreshMergedTaskButton() {
+        var btn = $('btnTaskToggle');
+        if (!btn) return;
+        var busy = !!taskBusy;
+        btn.classList.remove('success', 'danger');
+        if (busy) {
+            btn.classList.add('danger');
+            btn.textContent = '取消任务';
+            btn.title = '取消当前任务';
+            btn.disabled = $('btnCancel') ? !!$('btnCancel').disabled : false;
+        } else {
+            btn.classList.add('success');
+            btn.textContent = '启动任务';
+            btn.title = '启动当前任务';
+            btn.disabled = $('btnRun') ? !!$('btnRun').disabled : true;
+        }
+        setMergedButtonColor(btn, busy ? getMergeStopColor() : getMergeStartColor());
+    }
+    function setMergeDisplay(el, show) {
+        if (!el) return;
+        if (show) el.style.removeProperty('display');
+        else el.style.display = 'none';
+    }
+    function applyMergeToggles(enabled, persist) {
+        var btn = $('btnToggleMerge');
+        if (btn) {
+            btn.setAttribute('data-merge', enabled ? '1' : '0');
+            btn.textContent = enabled ? '分离启停键' : '合并启停键';
+            btn.title = enabled ? '点击关闭合并启停键' : '点击开启合并启停键';
+            if (enabled) {
+                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('color', '#ffffff', 'important');
+                btn.style.setProperty('border-color', '#4a7dff', 'important');
+            } else {
+                btn.style.removeProperty('background');
+                btn.style.removeProperty('color');
+                btn.style.removeProperty('border-color');
+            }
+        }
+        setMergeDisplay($('btnStartComfy'), !enabled);
+        setMergeDisplay($('btnStopComfy'), !enabled);
+        setMergeDisplay($('btnComfyToggle'), enabled);
+        setMergeDisplay($('btnRun'), !enabled);
+        setMergeDisplay($('btnCancel'), !enabled);
+        setMergeDisplay($('btnTaskToggle'), enabled);
+        setMergeDisplay($('mergeColorPicker'), enabled);
+        syncMergeColorInputs();
+        refreshMergedComfyButton();
+        refreshMergedTaskButton();
+        if (persist) {
+            localStorage.setItem(MERGE_TOGGLES_KEY, enabled ? '1' : '0');
+            if (window.__prefsFlush) window.__prefsFlush([MERGE_TOGGLES_KEY]);
+        }
+    }
+    $('btnToggleMerge').onclick = function () {
+        var enabled = !isMergeTogglesEnabled();
+        applyMergeToggles(enabled, true);
+        log(enabled ? '→ 已开启合并启停键' : '→ 已关闭合并启停键', 'info');
+    };
+    $('btnComfyToggle').onclick = function () {
+        if (this.disabled) return;
+        var online = false;
+        try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
+        if (online) {
+            if (typeof $('btnStopComfy').onclick === 'function') $('btnStopComfy').onclick();
+        } else {
+            if (typeof $('btnStartComfy').onclick === 'function') $('btnStartComfy').onclick();
+        }
+    };
+    $('btnTaskToggle').onclick = function () {
+        if (this.disabled) return;
+        if (taskBusy) {
+            if ($('btnCancel') && !$('btnCancel').disabled && typeof $('btnCancel').onclick === 'function') $('btnCancel').onclick();
+        } else {
+            if ($('btnRun') && !$('btnRun').disabled && typeof $('btnRun').onclick === 'function') $('btnRun').onclick();
+        }
+    };
+    if ($('mergeStartColor')) {
+        $('mergeStartColor').oninput = onMergeColorChange;
+        $('mergeStartColor').onchange = onMergeColorChange;
+    }
+    if ($('mergeStopColor')) {
+        $('mergeStopColor').oninput = onMergeColorChange;
+        $('mergeStopColor').onchange = onMergeColorChange;
+    }
+    try {
+        var comfyStatusEl = $('comfyStatus');
+        if (comfyStatusEl && window.MutationObserver) {
+            new MutationObserver(function () { refreshMergedComfyButton(); })
+                .observe(comfyStatusEl, { attributes: true, attributeFilter: ['data-online'] });
+        }
+    } catch (e) {}
+    applyMergeToggles(isMergeTogglesEnabled(), false);
+
     // 在线更新：检查 GitHub / 国内镜像连通性 → 下载 main 分支压缩包 → 解压覆盖安装目录 → 刷新插件
     function showOnlineUpdateToast(msg, isErr) {
         var el = $('onlineUpdateToast');
@@ -4928,8 +5101,8 @@
                         .progress-wrap { background: ${t.bg} !important; border-color: ${t.border} !important; }
                         .progress-status { color: ${t.textDim} !important; }
             #startProgressText { color: ${t.textDim} !important; }
-                        button.btn, #btnAddPsScript, #btnDelPsScript { background: ${t.border} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
-                        button.btn:hover { background: ${t.panel} !important; filter: brightness(1.2); }
+                        button.btn:not(.primary):not(.danger):not(.success), #btnAddPsScript, #btnDelPsScript { background: ${t.border} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
+                        button.btn:not(.primary):not(.danger):not(.success):hover { background: ${t.panel} !important; filter: brightness(1.2); }
                         ::-webkit-scrollbar { width: 12px !important; }
                         ::-webkit-scrollbar-track { background: ${t.bg} !important; border-radius: 999px !important; margin: 10px 0 !important; }
                         ::-webkit-scrollbar-thumb { background: ${t.border} !important; border-radius: 999px !important; border: 2px solid ${t.bg} !important; }
@@ -5087,8 +5260,8 @@
             .progress-wrap { background: ${t.bg} !important; border-color: ${t.border} !important; }
             .progress-status { color: ${t.textDim} !important; }
             #startProgressText { color: ${t.textDim} !important; }
-            button.btn, #btnAddPsScript, #btnDelPsScript { background: ${t.border} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
-            button.btn:hover { background: ${t.panel} !important; filter: brightness(1.2); }
+            button.btn:not(.primary):not(.danger):not(.success), #btnAddPsScript, #btnDelPsScript { background: ${t.border} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
+            button.btn:not(.primary):not(.danger):not(.success):hover { background: ${t.panel} !important; filter: brightness(1.2); }
             button#btnRunPsScript { background: ${t.border} !important; color: ${t.text} !important; border: none !important; outline: none !important; }
             button#btnRunPsScript:hover { filter: brightness(1.2); }
             button#btnAddPsScript, button#btnDelPsScript { background: ${t.bg} !important; color: ${t.text} !important; border: 1px solid ${t.border} !important; outline: none !important; }
@@ -5247,8 +5420,8 @@
             .progress-wrap { background: ${customColors.bg} !important; border-color: ${customColors.border} !important; }
             .progress-status { color: ${customColors.textDim} !important; }
             #startProgressText { color: ${customColors.textDim} !important; }
-            button.btn, #btnAddPsScript, #btnDelPsScript { background: ${customColors.border} !important; color: ${customColors.text} !important; border-color: ${customColors.border} !important; }
-            button.btn:hover { background: ${customColors.panel} !important; filter: brightness(1.2); }
+            button.btn:not(.primary):not(.danger):not(.success), #btnAddPsScript, #btnDelPsScript { background: ${customColors.border} !important; color: ${customColors.text} !important; border-color: ${customColors.border} !important; }
+            button.btn:not(.primary):not(.danger):not(.success):hover { background: ${customColors.panel} !important; filter: brightness(1.2); }
             button#btnRunPsScript { background: ${customColors.border} !important; color: ${customColors.text} !important; border: none !important; outline: none !important; }
             button#btnRunPsScript:hover { filter: brightness(1.2); }
             button#btnAddPsScript, button#btnDelPsScript { background: ${customColors.bg} !important; color: ${customColors.text} !important; border: 1px solid ${customColors.border} !important; outline: none !important; }

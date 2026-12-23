@@ -225,6 +225,11 @@ textarea { resize: vertical; line-height: 1.5; }
 .btn.danger { background: #8a2f2f; color: #fff; font-weight: 600; }
 .btn.danger:hover { background: #a03a3a; }
 .btn.danger:disabled { background: #4a3333; color: #9a7a7a; cursor: not-allowed; }
+.btn.success { background: #2e9e5b; color: #fff; font-weight: 600; }
+.btn.success:hover { background: #38b46c; }
+.btn.success:disabled { background: #274d3a; color: #86a696; cursor: not-allowed; }
+#btnRun:disabled, #btnCancel:disabled { cursor: not-allowed; opacity: 0.55; }
+#btnComfyToggle:disabled, #btnTaskToggle:disabled { cursor: not-allowed; opacity: 0.6; }
 .btn.small { width: auto; padding: 6px 12px; font-size: 12px; margin-top: 6px; }
 .btn-row { display: flex; gap: 8px; }
 .btn-row .btn { flex: 1; }
