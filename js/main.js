@@ -5107,7 +5107,7 @@
                     var style = document.createElement('style');
                     style.id = 'dynamic-theme-style';
                     style.textContent = `
-                        .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
+                        .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
             #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
@@ -5257,7 +5257,7 @@
         var style = document.createElement('style');
         style.id = 'dynamic-theme-style';
         style.textContent = `
-            .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
+            .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
             #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
@@ -5417,7 +5417,7 @@
         var style = document.createElement('style');
         style.id = 'dynamic-theme-style';
         style.textContent = `
-            .topbar, .monitor-bar, .card, .config-card, .panel, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
+            .topbar, .monitor-bar, .card, .config-card, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${customColors.border} !important; }
             #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${customColors.border} !important; }
             .card label, .config-card label { color: ${customColors.textDim} !important; }

@@ -16,6 +16,9 @@ body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  background: transparent;
+  border: none;
+  border-radius: 0;
 }
 .config-card {
   flex: 1;
