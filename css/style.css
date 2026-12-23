@@ -220,6 +220,14 @@ textarea { resize: vertical; line-height: 1.5; }
 .row2 { display: flex; gap: 10px; }
 .row2 > div { flex: 1; }
 
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.2;
+  vertical-align: middle;
+}
 .btn {
   background: #3a3a48;
   color: #e6e6eb;
