@@ -890,16 +890,7 @@
             el.addEventListener('change', saveSettings);
             el.addEventListener('input', saveSettings);
         });
-        // 心宝本地接入字段自动保存到平台对象
-        ['xAspectRatio', 'xImageSize'].forEach(function (id) {
-            var el = $(id);
-            if (!el) return;
-            el.addEventListener('change', function () {
-                var pid = $('apiPlatform') ? $('apiPlatform').value : '';
-                if (pid) { saveFormToPlatform(pid); savePlatforms(); }
-            });
-        });
-    }
+            }
 
     // ---------- 渲染工作流下拉（从 ComfyUI 内置目录读取，随增删同步） ----------
     function loadWorkflowList() {
@@ -5892,332 +5883,20 @@
 
         // 默认平台
         var defaultPlatforms = [
-            { id: 'xinbao', name: '心宝AI画板(直连)', url: 'https://async.xinbao-ai.com', key: '', model: 'gemini-3-pro-image-preview-vip', type: 'xinbao' },
             { id: 'dashscope', name: '阿里通义万相', url: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/image-generation/generation', key: '', model: 'wan2.6-image', type: 'dashscope' },
             { id: 'openai', name: 'OpenAI / DALL·E', url: 'https://api.openai.com/v1/images/generations', key: '', model: 'dall-e-3', type: 'openai' },
             { id: 'gemini', name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent', key: '', model: 'gemini-2.0-flash-preview-image-generation', type: 'gemini' }
         ];
-
-                        // ---------- 心宝AI画板 直连 async.xinbao-ai.com（Gemini 兼容异步 · Node https 绕过 CORS/Cloudflare） ----------
-        var XINBAO_MODELS = [
-            { value: 'gemini-3-pro-image-preview-vip', label: '全能图片Pro Vip' },
-            { value: 'gemini-3-pro-image-preview-svip', label: '全能图片Pro Svip' },
-            { value: 'gemini-nano-banana-2.1', label: '全能图片2.1' },
-            { value: 'gpt-image-2-oai', label: '全能图片G2 OAI' },
-            { value: 'gpt-image-2.5-sunburst-oai', label: '全能图片G2.5 S OAI' },
-            { value: 'doubao-seedream-5-0', label: 'Seedream 5.0' },
-            { value: 'seedream-5-pro', label: 'Seedream 5 Pro' }
-        ];
-        function xinbaoBase(p) {
-            var u = p.url || ($('apiUrl') && $('apiUrl').value) || '';
-            return u.replace(/[\/\s]+$/, '');
-        }
-        function xinbaoKey(p) {
-            return p.key || ($('apiKey') && $('apiKey').value.trim()) || '';
-        }
-        function xinbaoHeaders(p) {
-            return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + xinbaoKey(p) };
-        }
-        // Node https 请求（带浏览器 UA：绕过 Cloudflare 1010；Node 无 CORS 限制）
-        function nodeRequest(method, url, headers, bodyObj, timeoutMs) {
-            return new Promise(function (resolve, reject) {
-                var httpMod = null, u = null;
-                try {
-                    httpMod = /^https:/i.test(url) ? require('https') : require('http');
-                    u = require('url').parse(url);
-                } catch (e) { reject(new Error('Node http/https 不可用: ' + (e && e.message))); return; }
-                var payload = null;
-                if (bodyObj) payload = Buffer.isBuffer(bodyObj) ? bodyObj : Buffer.from(JSON.stringify(bodyObj));
-                var hdrs = Object.assign({}, headers || {});
-                hdrs['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-                if (payload) hdrs['Content-Length'] = payload.length;
-                var opts = {
-                    hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
-                    path: u.path, method: method, headers: hdrs, timeout: timeoutMs || 90000
-                };
-                var req = httpMod.request(opts, function (res) {
-                    var chunks = [];
-                    res.on('data', function (c) { chunks.push(c); });
-                    res.on('end', function () {
-                        var buf = Buffer.concat(chunks);
-                        resolve({ status: res.statusCode, headers: res.headers, buffer: buf, text: buf.toString('utf8') });
-                    });
-                });
-                req.on('error', function (e) { reject(e); });
-                req.on('timeout', function () { req.destroy(new Error('请求超时')); });
-                if (payload) req.write(payload);
-                req.end();
-            });
-        }
-        // 上传参考图到 uguu.se 图床，返回可访问 URL（心宝主用图床，无需 Key）
-        function uploadToUguu(b64, filename) {
-            var boundary = '----xinbaoUguu' + Date.now().toString(16);
-            var png = Buffer.from(b64, 'base64');
-            var body = Buffer.concat([
-                Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="files[]"; filename="' + filename + '"\r\nContent-Type: image/png\r\n\r\n'),
-                png,
-                Buffer.from('\r\n--' + boundary + '--\r\n')
-            ]);
-            return nodeRequest('POST', 'https://uguu.se/upload', { 'Content-Type': 'multipart/form-data; boundary=' + boundary }, body).then(function (r) {
-                try {
-                    var j = JSON.parse(r.text);
-                    if (j.success && j.files && j.files[0] && j.files[0].url) return j.files[0].url;
-                } catch (e) {}
-                throw new Error('参考图上传失败: ' + (r.text || '').substring(0, 150));
-            });
-        }
-        function resolveUrl(u, base) {
-            if (!u) return '';
-            if (/^https?:\/\//i.test(u)) return u;
-            return base.replace(/\/+$/, '') + '/' + String(u).replace(/^\/+/, '');
-        }
-        function collectGeminiInline(obj, depth) {
-            depth = depth || 0; if (depth > 10) return [];
-            var out = [];
-            if (obj === null || typeof obj !== 'object') return out;
-            if (Array.isArray(obj)) { for (var i = 0; i < obj.length; i++) out = out.concat(collectGeminiInline(obj[i], depth + 1)); return out; }
-            if (obj.inlineData && obj.inlineData.data && !/^https?:\/\//i.test(obj.inlineData.data)) { out.push({ mimeType: obj.inlineData.mimeType || 'image/png', data: obj.inlineData.data }); }
-            var keys = Object.keys(obj);
-            for (var k = 0; k < keys.length; k++) {
-                var v = obj[keys[k]];
-                if (v && typeof v === 'object') out = out.concat(collectGeminiInline(v, depth + 1));
-            }
-            return out;
-        }
-        async function placeBase64Imgs(p, imgs, importMode) {
-            var tempPath = await psCmd('temp');
-            var xAr = ($('xAspectRatio') && $('xAspectRatio').value) || 'auto';
-            var xSz = ($('xImageSize') && $('xImageSize').value) || '2K';
-            var maxSide = ({ '1K': 1024, '2K': 2048, '4K': 4096 })[xSz] || 2048;
-            for (var i = 0; i < imgs.length; i++) {
-                var fitted = await fitImageToTarget(imgs[i].data, xAr, maxSide);
-                var outFile = tempPath + '/xinbao_out_' + Date.now() + '_' + i + '.png';
-                window.PS.fsWriteB64(outFile, fitted.data);
-                await psCmd('import', outFile, importMode);
-                log('✓ 已置入 Photoshop（' + importMode + (fitted.resized ? '，已按 ' + xAr + ' / ' + xSz + ' 裁剪适配' : '）'), 'ok');
-            }
-            setProgress(100);
-            setStatus('完成');
-        }
-        async function placeBuffer(p, buf, importMode) {
-            await placeBase64Imgs(p, [{ data: buf.toString('base64') }], importMode);
-        }
-        // 回写前把生成图居中裁剪到目标比例并缩放到目标尺寸（模型原生比例可能固定，这里兜底保证设置生效）
-        function fitImageToTarget(dataB64, ar, maxSide) {
-            return new Promise(function (resolve) {
-                if (!ar || ar === 'auto') { resolve({ data: dataB64, mimeType: 'image/png', resized: false }); return; }
-                var img = new Image();
-                img.onload = function () {
-                    try {
-                        var srcW = img.width, srcH = img.height;
-                        var p = String(ar).split(':').map(Number);
-                        var tw = p[0] || 1, th = p[1] || 1;
-                        var scale = Math.min(srcW / tw, srcH / th);
-                        var cw = Math.round(tw * scale), ch = Math.round(th * scale);
-                        var sx = Math.max(0, Math.round((srcW - cw) / 2)), sy = Math.max(0, Math.round((srcH - ch) / 2));
-                        var outW, outH;
-                        if (tw >= th) { outW = maxSide; outH = Math.max(1, Math.round(maxSide * th / tw)); }
-                        else { outH = maxSide; outW = Math.max(1, Math.round(maxSide * tw / th)); }
-                        var cv = document.createElement('canvas');
-                        cv.width = outW; cv.height = outH;
-                        var ctx = cv.getContext('2d');
-                        ctx.drawImage(img, sx, sy, cw, ch, 0, 0, outW, outH);
-                        var d = cv.toDataURL('image/png').replace(/^data:image\/[a-z0-9]+;base64,/, '');
-                        resolve({ data: d, mimeType: 'image/png', resized: true, w: outW, h: outH });
-                    } catch (e) { resolve({ data: dataB64, mimeType: 'image/png', resized: false }); }
-                };
-                img.onerror = function () { resolve({ data: dataB64, mimeType: 'image/png', resized: false }); };
-                img.src = 'data:image/png;base64,' + dataB64;
-            });
-        }
-        // 压缩参考图为 JPEG，控制请求体不超心宝 2MB 上限
-        function shrinkImageB64(b64, maxSide, quality) {
-            return new Promise(function (resolve, reject) {
-                var img = new Image();
-                img.onload = function () {
-                    try {
-                        var w = img.width, h = img.height;
-                        var scale = Math.min(1, (maxSide || 1024) / Math.max(w, h));
-                        var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
-                        var cv = document.createElement('canvas');
-                        cv.width = cw; cv.height = ch;
-                        var ctx = cv.getContext('2d');
-                        ctx.drawImage(img, 0, 0, cw, ch);
-                        var durl = cv.toDataURL('image/jpeg', quality == null ? 0.8 : quality);
-                        var d = durl.replace(/^data:image\/[a-z0-9]+;base64,/, '');
-                        resolve({ data: d, mimeType: 'image/jpeg', w: cw, h: ch });
-                    } catch (e) { reject(e); }
-                };
-                img.onerror = function () { reject(new Error('参考图解码失败')); };
-                img.src = 'data:image/png;base64,' + b64;
-            });
-        }
-        // 组装参考图 parts：逐张压缩并累计大小，控制请求体 < 2MB
-        async function gatherCompressedParts(prompt, imgs) {
-            var parts = [{ text: prompt }];
-            var sizes = [];
-            for (var i = 0; i < imgs.length; i++) {
-                if (imgs[i].type === 'video') continue;
-                var b64 = (imgs[i].src || '').replace(/^data:image\/[a-z0-9]+;base64,/, '');
-                if (!b64) continue;
-                try {
-                    var s = await shrinkImageB64(b64, 1024, 0.8);
-                    sizes.push(s);
-                } catch (e) { log('⚠ 参考图压缩失败，跳过第 ' + (i + 1) + ' 张', 'warn'); }
-            }
-            var baseBody = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], output: 'url', generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } });
-            var budget = 1700000; // 2MB 上限留 300KB 余量
-            var used = baseBody.length;
-            var keep = 0;
-            for (var j = 0; j < sizes.length; j++) {
-                var mb = Math.ceil(sizes[j].data.length * 3 / 4);
-                if (used + mb <= budget) { parts.push({ inlineData: { mimeType: sizes[j].mimeType, data: sizes[j].data } }); used += mb; keep++; }
-                else log('⚠ 参考图超出请求体上限，跳过第 ' + (keep + j + 1) + ' 张', 'warn');
-            }
-            if (sizes.length > 0) log('✓ 参考图已压缩适配（保留 ' + keep + ' 张）', 'info');
-            return { parts: parts };
-        }
-        // 心宝平台 UI 显隐切换（apiNetBlock 恒显示；心宝时额外显示比例/尺寸配置）
-        function refreshXinbaoUI(type) {
-            var cfg = $('xinbaoCfg');
-            if (cfg) cfg.style.display = (type === 'xinbao') ? '' : 'none';
-        }
-        // 心宝：加载预设模型列表
-        async function xinbaoLoadModels(p) {
-            var sel = $('apiModel');
-            sel.innerHTML = '<option value="">-- 选择模型 --</option>';
-            XINBAO_MODELS.forEach(function (m) {
-                var opt = document.createElement('option');
-                opt.value = m.value;
-                opt.textContent = m.label;
-                sel.appendChild(opt);
-            });
-            log('✓ 已加载 ' + XINBAO_MODELS.length + ' 个心宝预设模型（可用性以实际生成为准）', 'ok');
-        }
-        // 心宝：测试连接（POST generateContent 判鉴权，Node https 直连）
-        async function xinbaoPing(p) {
-            var base = xinbaoBase(p), key = xinbaoKey(p);
-            if (!base || !key) { log('✗ 请填写 API 地址和 Key', 'err'); return; }
-            var model = $('apiModel').value || p.model || XINBAO_MODELS[0].value;
-            var url = base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-            log('→ 心宝测试连接（Bearer 鉴权）…', 'info');
-            try {
-                var r = await nodeRequest('POST', url, xinbaoHeaders(p), { contents: [], output: 'url', generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } });
-                var status = r.status;
-                if (status === 401 || status === 403) { log('⚠ 心宝认证失败（HTTP ' + status + '）——Key 或鉴权方式不正确', 'err'); }
-                else if (status === 400) { log('✓ 心宝鉴权通过、服务可达（HTTP ' + status + '，参数校验未过但连接正常）', 'ok'); }
-                else if (status === 202 || status === 200) { log('✓ 心宝连接正常（HTTP ' + status + '）', 'ok'); }
-                else { log('⚠ 心宝返回 HTTP ' + status, 'info'); }
-            } catch (e) { log('✗ 心宝连接失败: ' + (e.message || e), 'err'); }
-        }
-        // 心宝：取图（content 端点）
-        async function fetchAndPlace(p, cUrl, base, key, importMode) {
-            log('→ 获取生成结果…', 'info');
-            var r = await nodeRequest('GET', resolveUrl(cUrl, base), { 'Authorization': 'Bearer ' + key });
-            var ct = (r.headers && String(r.headers['content-type'] || '')) || '';
-            if (ct.indexOf('application/json') >= 0 || r.text.trim().indexOf('{') === 0) {
-                var j = null; try { j = JSON.parse(r.text); } catch (e) { j = null; }
-                if (j) {
-                    var imgs = collectGeminiInline(j);
-                    if (imgs.length) { await placeBase64Imgs(p, imgs, importMode); return; }
-                    var imgUrl = j.url || j.image_url || (j.data && (j.data.url || j.data.image_url)) || (j.output && j.output.url);
-                    if (imgUrl) {
-                        var r2 = await nodeRequest('GET', resolveUrl(imgUrl, base), { 'Authorization': 'Bearer ' + key });
-                        await placeBuffer(p, r2.buffer, importMode);
-                        return;
-                    }
-                }
-                log('✗ content 响应未含图片: ' + (r.text || '').substring(0, 200), 'err'); setStatus('失败'); return;
-            }
-            await placeBuffer(p, r.buffer, importMode);
-        }
-        // 心宝：完整生成流程（POST generateContent -> 轮询 -> 取图回写 PS）
-        async function xinbaoGenerate(p) {
-            var base = xinbaoBase(p), key = xinbaoKey(p);
-            if (!base || !key) { log('✗ 请填写 API 地址和 Key', 'err'); return; }
-            var prompt = $('apiPrompt').value.trim();
-            if (!prompt) { log('✗ 请输入提示词', 'err'); return; }
-            var model = $('apiModel').value || p.model || XINBAO_MODELS[0].value;
-            var count = parseInt($('apiCount').value) || 1;
-            var importMode = $('apiImportMode').value || 'new_document';
-            setBusy(true);
-            setStatus('心宝生成中…');
-            setProgress(5);
-            log('→ 心宝生成（模型: ' + model + '）', 'info');
-            try {
-                var parts = [{ text: prompt }];
-                // 参考图：先上传 uguu 图床拿 URL，再用 fileData.fileUri 引用（base64 会超服务端 4096 限制）
-                if (apiImgs.length) log('→ 上传参考图…', 'info');
-                var okRefs = 0;
-                for (var ri = 0; ri < apiImgs.length; ri++) {
-                    if (apiImgs[ri].type === 'video') continue;
-                    var rb64 = (apiImgs[ri].src || '').replace(/^data:image\/[a-z0-9]+;base64,/, '');
-                    if (!rb64) continue;
-                    try {
-                        var ru = await uploadToUguu(rb64, 'ref_' + Date.now() + '_' + ri + '.png');
-                        parts.push({ fileData: { mimeType: 'image/png', fileUri: ru } });
-                        okRefs++;
-                    } catch (e) { log('⚠ 参考图上传失败: ' + (e.message || e), 'warn'); }
-                }
-                if (okRefs) log('✓ 参考图已上传 ' + okRefs + ' 张', 'info');
-                var url = base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-                var xAr = ($('xAspectRatio') && $('xAspectRatio').value) || 'auto';
-                var xSz = ($('xImageSize') && $('xImageSize').value) || '2K';
-                var body = {
-                    contents: [{ role: 'user', parts: parts }],
-                    output: 'url',
-                    aspectRatio: xAr,
-                    imageSize: xSz,
-                    generationConfig: { responseModalities: ['TEXT', 'IMAGE'], aspectRatio: xAr, imageSize: xSz }
-                };
-                log('→ 提交生成请求…', 'info');
-                var resp = await nodeRequest('POST', url, xinbaoHeaders(p), body);
-                setProgress(20);
-                var result = null; try { result = JSON.parse(resp.text); } catch (e) { result = null; }
-                if (!result || resp.status >= 300) { log('✗ 提交失败: HTTP ' + resp.status + ' - ' + (resp.text || '').substring(0, 200), 'err'); setStatus('失败'); return; }
-                var taskId = result.id || result.taskId || (result.data && (result.data.id || result.data.taskId));
-                var pollUrl = result.polling_url || result.pollingUrl || (result.data && (result.data.polling_url || result.data.pollingUrl));
-                var contentUrl = result.content_url || result.contentUrl || (result.data && (result.data.content_url || result.data.contentUrl));
-                if (!taskId && !pollUrl) { log('✗ 未获取到任务信息: ' + (resp.text || '').substring(0, 200), 'err'); setStatus('失败'); return; }
-                log('✓ 已提交，taskId=' + taskId + '，status=' + (result.status || 'accepted'));
-                setProgress(30);
-                var start = Date.now();
-                while (Date.now() - start < 180000) {
-                    await new Promise(function (r) { setTimeout(r, 5000); });
-                    setProgress(Math.min(90, 30 + (Date.now() - start) / 2400));
-                    if (!pollUrl) break;
-                    var pr = await nodeRequest('GET', resolveUrl(pollUrl, base), { 'Authorization': 'Bearer ' + key });
-                    var pj = null; try { pj = JSON.parse(pr.text); } catch (e) { pj = {}; }
-                    var st = pj.status || pj.taskStatus || (pj.data && (pj.data.status || pj.data.taskStatus));
-                    log('→ 任务状态: ' + (st || 'unknown'), 'info');
-                    var done = /done|succeed|complete|finished|ok/i.test(String(st || ''));
-                    var failed = /fail|error/i.test(String(st || ''));
-                    if (failed) { throw new Error('任务失败: ' + (pr.text || '').substring(0, 200)); }
-                    if (done) {
-                        var cUrl = pj.content_url || pj.contentUrl || (pj.data && (pj.data.content_url || pj.data.contentUrl)) || contentUrl;
-                        if (cUrl) { await fetchAndPlace(p, cUrl, base, key, importMode); return; }
-                        var imgs = collectGeminiInline(pj);
-                        if (imgs.length) { log('✓ 任务完成，回写…', 'ok'); await placeBase64Imgs(p, imgs, importMode); return; }
-                        log('✗ 任务完成但未找到图片', 'err'); setStatus('失败'); return;
-                    }
-                    // running/accepted 等中间态：继续轮询等待
-                }
-                throw new Error('轮询超时（任务可能仍在后台进行）');
-            } catch (e) {
-                log('✗ 心宝生成失败: ' + (e.message || e), 'err');
-                setStatus('失败');
-            } finally {
-                setBusy(false);
-            }
-        }
 
         // 加载平台列表
         function loadPlatforms() {
             try {
                 var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                 apiPlatforms = s.apiPlatforms || defaultPlatforms;
-                // 过滤掉心宝平台（已移除）
+                // 兼容清理旧版本保存的心宝平台
+                var beforeFilter = apiPlatforms.length;
                 apiPlatforms = apiPlatforms.filter(function(p) { return p.id !== 'xinbao'; });
+                if (apiPlatforms.length !== beforeFilter) savePlatforms();
             } catch (e) {
                 apiPlatforms = defaultPlatforms.slice();
             }
@@ -6299,7 +5978,6 @@
             if (p.count) $('apiCount').value = p.count;
             // 更新额度状态显示
             updateQuotaStatus(p);
-            refreshXinbaoUI(p.type);
         }
 
         // 更新额度状态显示
@@ -6422,7 +6100,6 @@
             var apiKey = p.key || $('apiKey').value.trim();
             if (!apiKey) { log('✗ 请先输入 API Key', 'err'); return; }
             log('→ 加载可用模型列表…', 'info');
-            if (p.type === 'xinbao') { await xinbaoLoadModels(p); return; }
             try {
                 var url = '';
                 var headers = {};
@@ -6586,7 +6263,6 @@
             var url = p.url || $('apiUrl').value.trim();
             if (!apiKey || !url) { log('✗ 请填写 API 地址和 Key', 'err'); return; }
             log('→ 测试 API 连接…', 'info');
-            if (p.type === 'xinbao') { await xinbaoPing(p); return; }
             try {
                 var resp = await fetch(url, {
                     method: 'POST',
@@ -6707,7 +6383,6 @@
             if (!p) { log('✗ 请先选择平台', 'err'); return; }
             // 保存当前表单到平台
             saveFormToPlatform(id);
-            if (p.type === 'xinbao') { await xinbaoGenerate(p); return; }
 
             var url = p.url;
             var apiKey = p.key;

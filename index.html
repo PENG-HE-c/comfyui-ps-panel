@@ -474,37 +474,7 @@
           <button id="btnApiDel" class="btn small" title="删除当前平台">-</button>
         </div>
 
-        <div id="xinbaoCfg" style="display:none;margin-top:10px;border:1px solid #3a3a48;border-radius:8px;padding:10px;">
-          <h4 style="margin:0 0 8px 0;font-size:13px;color:#e6e6eb;">心宝AI画板 · 直连（Gemini 兼容异步）</h4>
-          <p class="hint" style="margin:0 0 8px 0;">「API 地址」填 https://async.xinbao-ai.com；「API Key」填心宝渠道 Key。模型用下方下拉或按 /v1beta/models/{模型}:generateContent 格式。</p>
-          <div style="display:flex;gap:8px;margin-top:6px;">
-            <div style="flex:1;">
-              <label>画面比例</label>
-              <select id="xAspectRatio">
-                <option value="auto">auto</option>
-                <option value="1:1">1:1</option>
-                <option value="4:5">4:5</option>
-                <option value="3:4">3:4</option>
-                <option value="2:3">2:3</option>
-                <option value="9:16">9:16</option>
-                <option value="16:9">16:9</option>
-                <option value="3:2">3:2</option>
-                <option value="4:3">4:3</option>
-                <option value="21:9">21:9</option>
-              </select>
-            </div>
-            <div style="flex:1;">
-              <label>图片尺寸</label>
-              <select id="xImageSize">
-                <option value="2K">2K</option>
-                <option value="1K">1K</option>
-                <option value="4K">4K</option>
-              </select>
-            </div>
-          </div>
-          <p class="hint" style="margin:6px 0 0 0;">此方式无需运行「心宝AI画板」应用，插件直接 HTTP 调用 async.xinbao-ai.com。可用性以实际生成为准。</p>
-        </div>
-
+        
         <label>平台名称</label>
         <input id="apiName" type="text" placeholder="如：阿里通义万相">
 
@@ -631,7 +601,7 @@
           - 工作流含 ImageResize+ 时显示独立图像缩放设置（默认像素 / 等比）</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">5. API 接口</b></p>
-          <p style="margin:0 0 12px 0;">- 支持多平台增删改（心宝 AI 画板直连、其他兼容接口），每个平台独立保存地址、Key、模型等配置<br>
+          <p style="margin:0 0 12px 0;">- 支持多平台增删改（阿里通义万相、OpenAI / DALL·E、Google Gemini 及兼容接口），每个平台独立保存地址、Key、模型等配置<br>
           - 支持加载模型、测试连接、查询额度<br>
           - 提示词与反向提示词可用记事本编辑；参考图支持活动图层 / 当前选区 / 本地图片多选<br>
           - 可设置宽高、数量、自动取图方式（活动图层 / 当前选区 / 不取图）与回写方式<br>
