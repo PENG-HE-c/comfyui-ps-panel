@@ -2719,22 +2719,59 @@
         var el = $('comfyIOInfo');
         if (!el || ioStatBusy) return;
         ioStatBusy = true;
+        var openIn = $('btnOpenComfyInput');
+        var openOut = $('btnOpenComfyOutput');
         try {
             var root = comfyRootForIO();
+            var inEl = $('comfyInInfo');
+            var outEl = $('comfyOutInfo');
             if (!root) {
-                el.textContent = 'input/output 未找到（请检查上方 ComfyUI 目录）';
+                if (inEl) inEl.textContent = 'input：未找到目录';
+                if (outEl) outEl.textContent = 'output：未找到目录';
+                if (openIn) openIn.disabled = true;
+                if (openOut) openOut.disabled = true;
                 return;
             }
             var inS = window.PS.fsDirStats(root + '/input') || {};
             var outS = window.PS.fsDirStats(root + '/output') || {};
             var dim = currentThemeColors.textDim;
-            el.innerHTML =
-                '<span style="color:' + dim + '">input：' + (inS.files || 0) + ' 个文件 / ' + fmtBytes(inS.bytes) + '</span><br>' +
-                '<span style="color:' + dim + '">output：' + (outS.files || 0) + ' 个文件 / ' + fmtBytes(outS.bytes) + '</span>';
+            if (inEl) { inEl.style.color = dim; inEl.textContent = 'input：' + (inS.files || 0) + ' 个文件 / ' + fmtBytes(inS.bytes); }
+            if (outEl) { outEl.style.color = dim; outEl.textContent = 'output：' + (outS.files || 0) + ' 个文件 / ' + fmtBytes(outS.bytes); }
+            if (openIn) { openIn.disabled = false; openIn.title = '打开目录：' + root + '/input'; }
+            if (openOut) { openOut.disabled = false; openOut.title = '打开目录：' + root + '/output'; }
         } finally {
             ioStatBusy = false;
         }
     }
+    // 用系统文件管理器打开本地目录
+    function openLocalDir(dir) {
+        try {
+            var fs = require('fs');
+            var path = require('path');
+            if (!dir) return false;
+            var target = path.normalize(dir);
+            if (!fs.existsSync(target)) { try { fs.mkdirSync(target, { recursive: true }); } catch (eMk) {} }
+            if (!fs.existsSync(target)) { log('✗ 目录不存在：' + target, 'err'); return false; }
+            var cp = require('child_process');
+            if (process.platform === 'win32') cp.execFile('explorer.exe', [target], function () {});
+            else if (process.platform === 'darwin') cp.execFile('open', [target], function () {});
+            else cp.execFile('xdg-open', [target], function () {});
+            return true;
+        } catch (e) {
+            log('✗ 打开目录失败：' + (e.message || e), 'err');
+            return false;
+        }
+    }
+    $('btnOpenComfyInput').onclick = function () {
+        var root = comfyRootForIO();
+        if (!root) { log('✗ 未找到 ComfyUI 的 input 目录', 'err'); return; }
+        openLocalDir(root + '/input');
+    };
+    $('btnOpenComfyOutput').onclick = function () {
+        var root = comfyRootForIO();
+        if (!root) { log('✗ 未找到 ComfyUI 的 output 目录', 'err'); return; }
+        openLocalDir(root + '/output');
+    };
     setInterval(refreshComfyIO, 10000);
     $('btnCleanComfyIO').onclick = function () {
         if (state.promptId) { log('⚠ 任务运行中，暂不能清理 input/output', 'warn'); return; }
