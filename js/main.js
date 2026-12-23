@@ -4679,26 +4679,75 @@
         };
     });
 
+    // 设置面板：标题悬停自动弹出独立侧边栏
+    var settingsSidebarTimer = null;
+    function clearSettingsSidebarTimer() {
+        if (settingsSidebarTimer) { clearTimeout(settingsSidebarTimer); settingsSidebarTimer = null; }
+    }
+    function closeSettingsSidebars(except) {
+        document.querySelectorAll('#settingsDropdown .settings-group.open').forEach(function (group) {
+            if (group !== except) group.classList.remove('open');
+        });
+    }
+    function positionSettingsSidebar(group) {
+        var body = group.querySelector('.settings-group-body');
+        if (!body) return;
+        body.style.top = '0px';
+        var rect = body.getBoundingClientRect();
+        var groupRect = group.getBoundingClientRect();
+        var shift = 0;
+        var maxBottom = window.innerHeight - 8;
+        if (rect.bottom > maxBottom) shift = maxBottom - rect.bottom;
+        if (groupRect.top + shift < 8) shift = 8 - groupRect.top;
+        body.style.top = shift + 'px';
+    }
+    function openSettingsSidebar(group) {
+        clearSettingsSidebarTimer();
+        closeSettingsSidebars(group);
+        group.classList.add('open');
+        positionSettingsSidebar(group);
+    }
+    (function initSettingsSidebars() {
+        var groups = document.querySelectorAll('#settingsDropdown .settings-group');
+        groups.forEach(function (group) {
+            var title = group.querySelector('.settings-group-title');
+            if (!title) return;
+            title.addEventListener('mouseenter', function () { openSettingsSidebar(group); });
+            group.addEventListener('mouseenter', clearSettingsSidebarTimer);
+            group.addEventListener('mouseleave', function () {
+                clearSettingsSidebarTimer();
+                settingsSidebarTimer = setTimeout(function () {
+                    group.classList.remove('open');
+                    settingsSidebarTimer = null;
+                }, 180);
+            });
+            title.addEventListener('click', function (e) {
+                e.stopPropagation();
+                openSettingsSidebar(group);
+            });
+        });
+    })();
+
     // 设置按钮：显示/隐藏下拉菜单
     $('btnSettings').onclick = function (e) {
         e.stopPropagation();
         var dropdown = $('settingsDropdown');
         if (dropdown.style.display === 'none') {
+            closeSettingsSidebars(null);
+            clearSettingsSidebarTimer();
             // 打开时动态设置宽度和高度，跟随插件窗口
             var windowWidth = window.innerWidth;
-            var windowHeight = window.innerHeight;
-            // 菜单宽度由内容自动撑开，限制最大高度
-            dropdown.style.width = 'auto';
-            dropdown.style.minWidth = '160px';
+            // 菜单宽度固定为紧凑标题列表，侧边栏向左弹出
+            dropdown.style.width = '132px';
+            dropdown.style.minWidth = '132px';
             dropdown.style.maxWidth = (windowWidth - 20) + 'px';
-            // 菜单最大高度：跟随窗口高度，留出底部边距
-            var btnRect = $('btnSettings').getBoundingClientRect();
-            var maxHeight = windowHeight - btnRect.bottom - 10;
-            dropdown.style.maxHeight = maxHeight + 'px';
-            dropdown.style.overflowY = 'auto';
+            dropdown.style.maxHeight = 'none';
+            dropdown.style.overflowY = 'visible';
             dropdown.style.display = 'block';
         } else {
             dropdown.style.display = 'none';
+            closeSettingsSidebars(null);
+            clearSettingsSidebarTimer();
         }
     };
 
@@ -4707,14 +4756,22 @@
     document.onclick = function () {
         if (isPickingFile) return;
         $('settingsDropdown').style.display = 'none';
+        closeSettingsSidebars(null);
+        clearSettingsSidebarTimer();
     };
 
     // 插件窗口失去焦点时关闭下拉菜单（点击插件外的 PS 区域）
     window.onblur = function () {
         if (isPickingFile) return;
         $('settingsDropdown').style.display = 'none';
+        closeSettingsSidebars(null);
+        clearSettingsSidebarTimer();
     };
     window.addEventListener('focus', function () { isPickingFile = false; });
+    window.addEventListener('resize', function () {
+        closeSettingsSidebars(null);
+        clearSettingsSidebarTimer();
+    });
 
     // 阻止下拉菜单内部点击冒泡
     $('settingsDropdown').onclick = function (e) {
@@ -5144,7 +5201,7 @@
             #outpaintHint, .hint-text { color: ${t.textDim} !important; }
             #tab-livepaint p { color: ${t.textDim} !important; }
             #runTime { color: ${t.textDim} !important; }
-            html { --theme-border: ${t.border}; --theme-bg: ${t.bg}; }
+            html { --theme-border: ${t.border}; --theme-bg: ${t.bg}; --theme-panel: ${t.panel}; --theme-text: ${t.text}; }
             .ref-thumb, .vref-thumb { border: 1px solid ${t.border} !important; background: ${t.bg} !important; }
                         .ring-bg { stroke: ${t.border} !important; }
                         .mon-name, .mon-val { color: ${t.textDim} !important; }
@@ -5294,7 +5351,7 @@
             #outpaintHint, .hint-text { color: ${t.textDim} !important; }
             #tab-livepaint p { color: ${t.textDim} !important; }
             #runTime { color: ${t.textDim} !important; }
-            html { --theme-border: ${t.border}; --theme-bg: ${t.bg}; }
+            html { --theme-border: ${t.border}; --theme-bg: ${t.bg}; --theme-panel: ${t.panel}; --theme-text: ${t.text}; }
             .ref-thumb, .vref-thumb { border: 1px solid ${t.border} !important; background: ${t.bg} !important; }
             .ring-bg { stroke: ${t.border} !important; }
             .mon-name, .mon-val { color: ${t.textDim} !important; }
@@ -5454,7 +5511,7 @@
             #outpaintHint, .hint-text { color: ${customColors.textDim} !important; }
             #tab-livepaint p { color: ${customColors.textDim} !important; }
             #runTime { color: ${customColors.textDim} !important; }
-            html { --theme-border: ${customColors.border}; --theme-bg: ${customColors.bg}; }
+            html { --theme-border: ${customColors.border}; --theme-bg: ${customColors.bg}; --theme-panel: ${customColors.panel}; --theme-text: ${customColors.text}; }
             .ref-thumb, .vref-thumb { border: 1px solid ${customColors.border} !important; background: ${customColors.bg} !important; }
             .ring-bg { stroke: ${customColors.border} !important; }
             .mon-name, .mon-val { color: ${customColors.textDim} !important; }
