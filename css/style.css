@@ -229,6 +229,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .btn-row { display: flex; gap: 8px; }
 .btn-row .btn { flex: 1; }
 .wfdir-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.wfdir-row.mt { margin-top: 6px; }
 .wfdir-row input { flex: 1; }
 
 .wf-list { display: flex; gap: 8px; flex-wrap: wrap; }
