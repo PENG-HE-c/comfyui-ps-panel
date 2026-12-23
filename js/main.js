@@ -6759,7 +6759,11 @@
     // ---------- 硬件监控 ----------
     (function () {
         var os = require('os');
+        var fs = require('fs');
+        var path = require('path');
+        var http = require('http');
         var { exec } = require('child_process');
+        var spawn = require('child_process').spawn;
         var CIRC = 97.4; // 2πr, r=15.5
         function setRing(el, pct) {
             if (!el) return;
@@ -6817,6 +6821,430 @@
                 }
             });
         }
+
+        // ---------- CPU 温度监测（可选组件：按需下载 LibreHardwareMonitor，默认不安装） ----------
+        var CPU_TEMP_KEY = 'comfyui-cpu-temp-enabled';
+        var CPU_SENSOR_TASK = 'ComfyUIPSPanelCpuSensor';
+        var CPU_SENSOR_VERSION = '0.9.6';
+        var CPU_TEMP_PORTS = [18085, 8085];
+        var cpuTempEnabled = false;
+        var cpuTempBusy = false;
+        var cpuTempTimer = null;
+        var cpuTempMiss = 0;
+        var cpuTempStatusShown = false;
+        var cpuTaskStartTried = false;
+
+        function cpuSensorRootDir() {
+            var base = process.env.APPDATA || path.join((typeof os.homedir === 'function' ? os.homedir() : (process.env.USERPROFILE || '')), 'AppData', 'Roaming');
+            return path.join(base, 'comfyui-ps-panel', 'cpu-sensor');
+        }
+        function lhmDir() { return path.join(cpuSensorRootDir(), 'LibreHardwareMonitor'); }
+        function lhmExe() { return path.join(lhmDir(), 'LibreHardwareMonitor.exe'); }
+        function lhmConfigPath() { return path.join(lhmDir(), 'LibreHardwareMonitor.config'); }
+        function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+        function psQuote(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
+        function currentWindowsUser() {
+            var name = '';
+            try { name = (typeof os.userInfo === 'function' ? os.userInfo().username : process.env.USERNAME) || ''; } catch (e) { name = process.env.USERNAME || ''; }
+            var domain = process.env.USERDOMAIN || '';
+            return domain ? (domain + '\\' + name) : name;
+        }
+
+        function setCpuTempStatus(text, color) {
+            var el = $('cpuTempStatus');
+            if (!el) return;
+            if (!text) { el.style.display = 'none'; el.textContent = ''; return; }
+            el.style.display = 'block';
+            el.textContent = text;
+            el.style.setProperty('color', color || '#888', 'important');
+        }
+        function updateCpuTempButton() {
+            var btn = $('btnCpuTemp');
+            if (!btn) return;
+            btn.disabled = !!cpuTempBusy;
+            btn.style.opacity = cpuTempBusy ? '0.75' : '1';
+            if (cpuTempBusy) {
+                btn.textContent = cpuTempEnabled ? '正在停用…' : '正在启用…';
+                return;
+            }
+            if (cpuTempEnabled) {
+                btn.textContent = '停用 CPU 温度监测';
+                btn.title = '点击停用 CPU 温度监测并移除后台组件自启动';
+                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('color', '#ffffff', 'important');
+                btn.style.setProperty('border-color', '#4a7dff', 'important');
+            } else {
+                btn.textContent = '启用 CPU 温度监测';
+                btn.title = '按需启用 CPU 温度监测（需要管理员授权安装开源传感器组件）';
+                btn.style.removeProperty('background');
+                btn.style.removeProperty('color');
+                btn.style.removeProperty('border-color');
+            }
+        }
+        function setCpuTempVisible(visible) {
+            var wrap = $('monCpuTempWrap');
+            if (wrap) wrap.style.display = visible ? 'flex' : 'none';
+            var bar = document.querySelector('.monitor-bar');
+            if (bar) bar.classList.toggle('has-cpu-temp', !!visible);
+        }
+        function applyCpuTemp(temp) {
+            if (temp == null || isNaN(temp)) return;
+            var v = Math.round(temp);
+            var val = $('monCpuTemp');
+            if (val) val.textContent = v + '°';
+            var ring = $('monCpuTempRing');
+            if (ring) ring.style.setProperty('stroke', tempRingColor(v), 'important');
+        }
+        function clearCpuTemp() {
+            var val = $('monCpuTemp');
+            if (val) val.textContent = '--°';
+            var ring = $('monCpuTempRing');
+            if (ring) ring.style.removeProperty('stroke');
+        }
+        function httpGetText(url, timeoutMs) {
+            return new Promise(function (resolve, reject) {
+                var req = http.get(url, function (res) {
+                    if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return; }
+                    var chunks = [];
+                    res.on('data', function (c) { chunks.push(c); });
+                    res.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
+                    res.on('error', reject);
+                });
+                req.setTimeout(timeoutMs || 1200, function () { req.destroy(new Error('timeout')); });
+                req.on('error', reject);
+            });
+        }
+        function parseCpuTempFromLhm(text) {
+            var data;
+            try { data = JSON.parse(text); } catch (e) { return null; }
+            var items = [];
+            function walk(node, inCpu, depth) {
+                if (!node || typeof node !== 'object' || depth > 14) return;
+                var hwId = String(node.HardwareId || '');
+                if (/^\/(amdcpu|intelcpu|cpu)\b/i.test(hwId)) inCpu = true;
+                if (inCpu) {
+                    var isTemp = node.Type === 'Temperature' || /\/temperature\//i.test(String(node.SensorId || ''));
+                    if (isTemp) {
+                        var raw = String(node.RawValue != null && node.RawValue !== '' ? node.RawValue : (node.Value != null ? node.Value : ''));
+                        var m = raw.match(/-?\d+(?:\.\d+)?/);
+                        if (m) {
+                            var v = parseFloat(m[0]);
+                            if (!isNaN(v) && v > -20 && v < 150) items.push({ name: String(node.Text || ''), val: v });
+                        }
+                    }
+                }
+                if (node.Children && node.Children.length) {
+                    for (var i = 0; i < node.Children.length; i++) walk(node.Children[i], inCpu, depth + 1);
+                }
+            }
+            walk(data, false, 0);
+            if (!items.length) return null;
+            // 优先级：CPU Package / Tctl / Tdie / 平均或最高核心温度 / 任意核心温度
+            var patterns = [/^(CPU\s+)?Package$/i, /Tctl/i, /Tdie/i, /Average|Max/i, /^Core/i, /^CPU/i];
+            for (var p = 0; p < patterns.length; p++) {
+                for (var j = 0; j < items.length; j++) {
+                    if (patterns[p].test(items[j].name)) return items[j].val;
+                }
+            }
+            return items[0].val;
+        }
+        async function probeCpuTemp() {
+            var reachable = false;
+            var reachablePort = 0;
+            for (var i = 0; i < CPU_TEMP_PORTS.length; i++) {
+                var port = CPU_TEMP_PORTS[i];
+                try {
+                    var txt = await httpGetText('http://127.0.0.1:' + port + '/data.json', 1200);
+                    reachable = true;
+                    reachablePort = port;
+                    var t = parseCpuTempFromLhm(txt);
+                    if (t != null) return { ok: true, temp: t, port: port, reachable: true };
+                } catch (e) {}
+            }
+            return { ok: false, temp: null, port: reachablePort, reachable: reachable };
+        }
+        function stopCpuTempPolling() {
+            if (cpuTempTimer) { clearInterval(cpuTempTimer); cpuTempTimer = null; }
+        }
+        function startCpuTempPolling() {
+            stopCpuTempPolling();
+            var tick = async function () {
+                if (!cpuTempEnabled) return;
+                var r = await probeCpuTemp();
+                if (!cpuTempEnabled) return;
+                if (r.ok) {
+                    cpuTempMiss = 0;
+                    applyCpuTemp(r.temp);
+                    if (cpuTempStatusShown) { setCpuTempStatus('', null); cpuTempStatusShown = false; }
+                } else {
+                    clearCpuTemp();
+                    cpuTempMiss++;
+                    // 已注册的用户级计划任务在后台以最高权限启动，无需再次触发 UAC
+                    if (!cpuTaskStartTried && cpuTempMiss >= 2) {
+                        cpuTaskStartTried = true;
+                        exec('schtasks /Run /TN "' + CPU_SENSOR_TASK + '"', { timeout: 5000, windowsHide: true }, function () {});
+                    }
+                    if (cpuTempMiss >= 4 && !cpuTempStatusShown) {
+                        cpuTempStatusShown = true;
+                        setCpuTempStatus('', null);
+                        log(r.reachable
+                            ? '⚠ CPU 温度监测：已连接传感器组件，但未读取到 CPU 温度；请在托盘打开 LibreHardwareMonitor 检查驱动/传感器设置。'
+                            : '⚠ CPU 温度监测组件未运行；可在设置中停用后重新启用，或等待下次登录自动启动。', 'warn');
+                    }
+                }
+            };
+            tick();
+            cpuTempTimer = setInterval(tick, 2000);
+        }
+        function setCpuTempEnabled(enabled, persist) {
+            cpuTempEnabled = !!enabled;
+            cpuTaskStartTried = false;
+            setCpuTempVisible(cpuTempEnabled);
+            if (!cpuTempEnabled) {
+                stopCpuTempPolling();
+                clearCpuTemp();
+                cpuTempMiss = 0;
+                cpuTempStatusShown = false;
+                setCpuTempStatus('', null);
+            } else {
+                cpuTempMiss = 0;
+                cpuTempStatusShown = false;
+                setCpuTempStatus('', null);
+                startCpuTempPolling();
+            }
+            if (persist) {
+                try { localStorage.setItem(CPU_TEMP_KEY, enabled ? '1' : '0'); } catch (e) {}
+                if (window.__prefsFlush) window.__prefsFlush([CPU_TEMP_KEY]);
+            }
+            updateCpuTempButton();
+        }
+        function removeDirRecursive(dir) {
+            if (!fs.existsSync(dir)) return;
+            var stat = fs.lstatSync(dir);
+            if (!stat.isDirectory()) { fs.unlinkSync(dir); return; }
+            var names = fs.readdirSync(dir);
+            for (var i = 0; i < names.length; i++) removeDirRecursive(path.join(dir, names[i]));
+            fs.rmdirSync(dir);
+        }
+        function cpuTempSources() {
+            var base = 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v' + CPU_SENSOR_VERSION + '/LibreHardwareMonitor.zip';
+            return [
+                { name: '国内镜像 gh-proxy.com', url: 'https://gh-proxy.com/' + base },
+                { name: '国内镜像 ghfast.top', url: 'https://ghfast.top/' + base },
+                { name: '国内镜像 ghproxy.net', url: 'https://ghproxy.net/' + base },
+                { name: 'GitHub', url: base }
+            ];
+        }
+        function writeLhmConfig() {
+            var xml = [
+                '<?xml version="1.0" encoding="utf-8"?>',
+                '<configuration>',
+                '  <appSettings>',
+                '    <add key="runWebServerMenuItem" value="true" />',
+                '    <add key="listenerIp" value="127.0.0.1" />',
+                '    <add key="listenerPort" value="18085" />',
+                '    <add key="startMinMenuItem" value="true" />',
+                '    <add key="minTrayMenuItem" value="true" />',
+                '    <add key="minCloseMenuItem" value="true" />',
+                '    <add key="cpuMenuItem" value="true" />',
+                '  </appSettings>',
+                '</configuration>',
+                ''
+            ].join('\r\n');
+            fs.writeFileSync(lhmConfigPath(), xml, 'utf8');
+        }
+        async function ensureCpuSensorInstalled(onStep) {
+            var exe = lhmExe();
+            if (fs.existsSync(exe) && fs.existsSync(path.join(lhmDir(), 'LibreHardwareMonitorLib.dll'))) {
+                writeLhmConfig();
+                return { dir: lhmDir(), downloaded: false };
+            }
+            var updater = window.PanelUpdater;
+            if (!updater || typeof updater.download !== 'function' || typeof updater.extractZipFlat !== 'function' || typeof updater.writeEntries !== 'function') {
+                throw new Error('更新模块未加载，无法下载 CPU 温度监测组件');
+            }
+            var sources = cpuTempSources();
+            var errors = [];
+            for (var i = 0; i < sources.length; i++) {
+                var src = sources[i];
+                if (onStep) onStep('正在下载 CPU 温度监测组件（' + src.name + '，约 6.3 MB）…');
+                var buf;
+                try { buf = await updater.download(src.url, 15000, 180000); }
+                catch (e) { errors.push(src.name + '：' + (e && e.message ? e.message : e)); continue; }
+                try {
+                    var entries = updater.extractZipFlat(buf);
+                    var hasExe = false;
+                    for (var k = 0; k < entries.length; k++) {
+                        if (entries[k].path === 'LibreHardwareMonitor.exe') { hasExe = true; break; }
+                    }
+                    if (!hasExe) throw new Error('压缩包内容不完整（缺少 LibreHardwareMonitor.exe）');
+                    var targetDir = lhmDir();
+                    var tmpDir = targetDir + '.tmp';
+                    removeDirRecursive(tmpDir);
+                    updater.writeEntries(tmpDir, entries);
+                    if (fs.existsSync(targetDir)) removeDirRecursive(targetDir);
+                    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+                    fs.renameSync(tmpDir, targetDir);
+                    writeLhmConfig();
+                    return { dir: targetDir, downloaded: true };
+                } catch (e2) {
+                    errors.push(src.name + '：' + (e2 && e2.message ? e2.message : e2));
+                }
+            }
+            var err = new Error('网络状态不佳，请重试');
+            err.details = errors;
+            throw err;
+        }
+        function writeCpuScript(name, content) {
+            var dir = cpuSensorRootDir();
+            fs.mkdirSync(dir, { recursive: true });
+            var file = path.join(dir, name);
+            fs.writeFileSync(file, '\ufeff' + content, 'utf8');
+            return file;
+        }
+        function runElevatedCpuScript(scriptPath) {
+            return new Promise(function (resolve, reject) {
+                var argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + scriptPath.replace(/"/g, '\\"') + '"';
+                var cmd = "$ErrorActionPreference='Stop'; try { $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList " + psQuote(argLine) + " -Wait -PassThru; exit $p.ExitCode } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+                var p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd], { windowsHide: true });
+                var stderr = '';
+                p.stderr.on('data', function (d) { stderr += d.toString(); });
+                p.on('error', reject);
+                p.on('close', function (code) {
+                    if (code === 0) resolve({ ok: true, code: 0 });
+                    else if (code === 2) resolve({ ok: false, code: 2, error: (stderr || '').trim() });
+                    else reject(Object.assign(new Error((stderr || '管理员授权被取消或执行失败').trim()), { code: code }));
+                });
+            });
+        }
+        async function launchCpuSensorElevated() {
+            var dir = lhmDir();
+            var exe = lhmExe();
+            var script = [
+                "$ErrorActionPreference = 'Stop'",
+                '$exe = ' + psQuote(exe),
+                '$wd = ' + psQuote(dir),
+                '$taskName = ' + psQuote(CPU_SENSOR_TASK),
+                '$origUser = ' + psQuote(currentWindowsUser()),
+                '$taskError = ""',
+                '$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name',
+                'if ($me -ieq $origUser) {',
+                '  try {',
+                '    $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $wd',
+                '    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $origUser',
+                '    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)',
+                '    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User $origUser -RunLevel Highest -Force | Out-Null',
+                '    Start-ScheduledTask -TaskName $taskName',
+                '  } catch { $taskError = $_.Exception.Message }',
+                '} else {',
+                '  $taskError = "当前使用其他管理员账户授权，未创建随系统启动项"',
+                '}',
+                'if ($taskError) {',
+                '  try { Start-Process -FilePath $exe -WorkingDirectory $wd } catch {}',
+                '}',
+                'if ($taskError) { [Console]::Error.WriteLine($taskError); exit 2 }',
+                'exit 0'
+            ].join('\r\n');
+            var scriptPath = writeCpuScript('enable-cpu-sensor.ps1', script);
+            return await runElevatedCpuScript(scriptPath);
+        }
+        async function disableCpuSensorComponent() {
+            var exe = lhmExe();
+            var script = [
+                '$ErrorActionPreference = "SilentlyContinue"',
+                '$taskName = ' + psQuote(CPU_SENSOR_TASK),
+                '$exe = ' + psQuote(exe),
+                'try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}',
+                'try {',
+                '  Get-CimInstance Win32_Process -Filter "Name=\'LibreHardwareMonitor.exe\'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+                '} catch {}',
+                'Start-Sleep -Milliseconds 300',
+                '$taskLeft = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue',
+                '$procLeft = Get-CimInstance Win32_Process -Filter "Name=\'LibreHardwareMonitor.exe\'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) }',
+                'if ($taskLeft -or $procLeft) { [Console]::Error.WriteLine("后台组件未能完全清理"); exit 2 }',
+                'exit 0'
+            ].join('\r\n');
+            var scriptPath = writeCpuScript('disable-cpu-sensor.ps1', script);
+            try {
+                var res = await runElevatedCpuScript(scriptPath);
+                return !!(res && res.ok === true);
+            } catch (e) { return false; }
+        }
+
+        $('btnCpuTemp').onclick = async function () {
+            if (cpuTempBusy) return;
+            cpuTempBusy = true;
+            updateCpuTempButton();
+            try {
+                if (cpuTempEnabled) {
+                    var cleaned = await disableCpuSensorComponent();
+                    setCpuTempEnabled(false, true);
+                    log(cleaned ? '→ 已停用 CPU 温度监测' : '⚠ 已停用 CPU 温度监测界面，后台组件或自启动项未能清理，请重试并允许管理员授权', cleaned ? 'info' : 'warn');
+                    return;
+                }
+                setCpuTempStatus('正在检测 CPU 温度监测环境…', '#888');
+                var probe = await probeCpuTemp();
+                if (probe.ok) {
+                    setCpuTempEnabled(true, true);
+                    applyCpuTemp(probe.temp);
+                    log('✓ 已启用 CPU 温度监测', 'ok');
+                    return;
+                }
+                if (probe.reachable && fs.existsSync(lhmExe())) {
+                    setCpuTempStatus('组件已启动，但未读取到 CPU 温度。请在系统托盘打开 LibreHardwareMonitor，检查驱动/传感器设置后重试。', '#e5c07b');
+                    return;
+                }
+                setCpuTempStatus('首次启用需下载开源组件 LibreHardwareMonitor（约 6.3 MB）…', '#888');
+                await ensureCpuSensorInstalled(function (msg) { setCpuTempStatus(msg, '#888'); });
+                setCpuTempStatus('请在弹出的管理员授权窗口中点击“是”，并允许 LibreHardwareMonitor 启动…', '#e5c07b');
+                var launchRes = await launchCpuSensorElevated();
+                var deadline = Date.now() + 90000;
+                var reachedNoTemp = false;
+                while (Date.now() < deadline) {
+                    await sleep(1200);
+                    var pr = await probeCpuTemp();
+                    if (pr.reachable) reachedNoTemp = true;
+                    if (pr.ok) {
+                        setCpuTempEnabled(true, true);
+                        applyCpuTemp(pr.temp);
+                        var warnStartup = launchRes && launchRes.ok === false;
+                        log('✓ 已启用 CPU 温度监测' + (warnStartup ? '（自启动项创建失败）' : ''), warnStartup ? 'warn' : 'ok');
+                        return;
+                    }
+                }
+                if (reachedNoTemp) {
+                    setCpuTempStatus('组件已启动，但未读取到 CPU 温度。请在系统托盘打开 LibreHardwareMonitor，检查驱动/传感器设置后重试。', '#e5c07b');
+                } else {
+                    setCpuTempStatus('等待 LibreHardwareMonitor 启动超时，请确认已同意管理员授权后重试。', '#f48771');
+                }
+            } catch (e) {
+                var msg = (e && e.message) ? e.message : String(e);
+                if (/canceled|取消|拒绝|denied/i.test(msg)) msg = '未获得管理员授权，已取消启用';
+                else if (!/网络状态不佳/.test(msg) && /无法下载|下载|HTTP|timeout|连接|ECONN|ENOTFOUND|ETIMEDOUT/i.test(msg)) msg = '网络状态不佳，请重试';
+                setCpuTempStatus(msg, '#f48771');
+                log('✗ CPU 温度监测启用失败：' + msg, 'err');
+            } finally {
+                cpuTempBusy = false;
+                updateCpuTempButton();
+            }
+        };
+
+        (function initCpuTemp() {
+            updateCpuTempButton();
+            var saved = false;
+            try { saved = localStorage.getItem(CPU_TEMP_KEY) === '1'; } catch (e) {}
+            if (saved) {
+                cpuTempEnabled = true;
+                setCpuTempVisible(true);
+                setCpuTempStatus('', null);
+                updateCpuTempButton();
+                startCpuTempPolling();
+            } else {
+                setCpuTempVisible(false);
+                updateCpuTempButton();
+            }
+        })();
+
         setInterval(function () {
             var cpu = cpuUsage();
             setRing($('monCpu'), cpu);

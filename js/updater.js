@@ -28,13 +28,15 @@
         return buf.readUInt32LE(off) + buf.readUInt32LE(off + 4) * 4294967296;
     }
 
-    // 安全的相对路径：去掉 zipball 顶层目录，拒绝 .. 与绝对路径
-    function safeRelPath(rawName) {
+    // 安全的相对路径：stripTop=true 时去掉 GitHub zipball 顶层目录；拒绝 .. 与绝对路径
+    function safeRelPath(rawName, stripTop) {
         var name = String(rawName || '').replace(/\\/g, '/');
         if (!name || name.charAt(0) === '/') return null;
         var segs = name.split('/');
-        if (segs.length < 2) return null;
-        segs.shift(); // 去掉 comfyui-ps-panel-main/
+        if (stripTop) {
+            if (segs.length < 2) return null;
+            segs.shift(); // 去掉 comfyui-ps-panel-main/
+        }
         if (!segs.length) return null;
         for (var i = 0; i < segs.length; i++) {
             var s = segs[i];
@@ -44,8 +46,10 @@
         return segs.join('/');
     }
 
-    // 解析 GitHub zipball（读取中央目录，支持 store / deflate 与 zip64）
-    function extractZip(zipBuf) {
+    // 解析 ZIP（读取中央目录，支持 store / deflate 与 zip64）
+    // opts.stripTop !== false 时按 GitHub zipball 规则去掉顶层目录；否则按 ZIP 原始根目录解压
+    function extractZipWithOptions(zipBuf, opts) {
+        var stripTop = !opts || opts.stripTop !== false;
         if (!Buffer.isBuffer(zipBuf) || zipBuf.length < 22) throw new Error('不是有效的压缩包');
         if (zipBuf.readUInt32LE(0) !== 0x04034b50) throw new Error('不是有效的压缩包');
 
@@ -108,7 +112,7 @@
             if (/\/$/.test(name)) continue; // 目录项
             // 跳过符号链接
             if (((extAttrs >>> 16) & 0xF000) === 0xA000) continue;
-            var rel = safeRelPath(name);
+            var rel = safeRelPath(name, stripTop);
             if (!rel) continue;
 
             if (localOff + 30 > zipBuf.length || zipBuf.readUInt32LE(localOff) !== 0x04034b50) throw new Error('压缩包文件头损坏：' + rel);
@@ -130,6 +134,47 @@
             entries.push({ path: rel, data: data });
         }
         return entries;
+    }
+
+    function extractZip(zipBuf) {
+        return extractZipWithOptions(zipBuf, { stripTop: true });
+    }
+
+    // 按 ZIP 原始根目录解压（用于 LibreHardwareMonitor 等普通 zip 包）
+    function extractZipFlat(zipBuf) {
+        return extractZipWithOptions(zipBuf, { stripTop: false });
+    }
+
+    // 将解压结果写入任意目标目录（覆盖同名文件，拒绝路径穿越）
+    function writeEntries(targetDir, entries) {
+        var fs = require('fs');
+        var path = require('path');
+        var root = normalizeDir(targetDir);
+        if (!root) throw new Error('目标目录为空');
+        fs.mkdirSync(root, { recursive: true });
+        var resolvedRoot = path.resolve(root);
+        var written = 0;
+        var bytes = 0;
+        for (var i = 0; i < entries.length; i++) {
+            var en = entries[i];
+            var rel = String(en.path || '').replace(/\\/g, '/');
+            if (!rel || rel.charAt(0) === '/') throw new Error('压缩包包含非法路径：' + rel);
+            var segs = rel.split('/');
+            for (var s = 0; s < segs.length; s++) {
+                if (!segs[s] || segs[s] === '.' || segs[s] === '..' || /^[A-Za-z]:/.test(segs[s])) {
+                    throw new Error('压缩包包含非法路径：' + rel);
+                }
+            }
+            var dest = path.resolve(root, rel.split('/').join(path.sep));
+            if (dest.indexOf(resolvedRoot + path.sep) !== 0) {
+                throw new Error('压缩包包含非法路径：' + rel);
+            }
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, en.data);
+            written++;
+            bytes += en.data.length;
+        }
+        return { files: written, bytes: bytes };
     }
 
     function normalizeDir(dir) {
@@ -354,6 +399,8 @@
         REPO: REPO,
         SOURCES: SOURCES,
         extractZip: extractZip,
+        extractZipFlat: extractZipFlat,
+        writeEntries: writeEntries,
         applyFiles: applyFiles,
         hashEntries: hashEntries,
         hashLocalEntries: hashLocalEntries,

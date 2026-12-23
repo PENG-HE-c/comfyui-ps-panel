@@ -138,6 +138,13 @@ body {
 .temp-ring .mon-name { margin-top: 4px; }
 .temp-ring svg { display: block; }
 .temp-ring .ring-bg { transition: stroke .35s ease; }
+/* 启用 CPU 温度后顶部共 6 个圆环，收紧尺寸避免窄面板挤压 */
+.monitor-bar.has-cpu-temp { gap: 2px; padding-left: 2px; padding-right: 2px; }
+.monitor-bar.has-cpu-temp .mon-ring { width: 52px; height: 52px; }
+.monitor-bar.has-cpu-temp .mon-center { height: 52px; }
+.monitor-bar.has-cpu-temp .mon-val { font-size: 9px; }
+.monitor-bar.has-cpu-temp .temp-ring .mon-val { font-size: 11px; }
+.monitor-bar.has-cpu-temp .mon-name { font-size: 7px; margin-top: 3px; }
 .topbar-left { flex: 1; min-width: 0; }
 .title-wrap { display: flex; align-items: center; gap: 6px; }
 .title { font-size: 16px; color: #fff; letter-spacing: .5px; }
