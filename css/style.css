@@ -137,6 +137,7 @@ body {
 .temp-ring .mon-val { color: #f48771; font-size: 12px; }
 .temp-ring .mon-name { margin-top: 4px; }
 .temp-ring svg { display: block; }
+.temp-ring .ring-bg { transition: stroke .35s ease; }
 .topbar-left { flex: 1; min-width: 0; }
 .title-wrap { display: flex; align-items: center; gap: 6px; }
 .title { font-size: 16px; color: #fff; letter-spacing: .5px; }

@@ -6765,6 +6765,20 @@
             if (!el) return;
             el.style.strokeDashoffset = CIRC * (1 - Math.max(0, Math.min(100, pct)) / 100);
         }
+        // 温度圆环配色：25° 绿色 → 55° 橙色 → 85° 红色（超出范围按端点色）
+        function tempRingColor(temp) {
+            var t = Math.max(25, Math.min(85, temp));
+            var stops = [
+                { deg: 25, hsl: [122, 39, 49] },   // #4CAF50 绿色
+                { deg: 55, hsl: [36, 100, 50] },   // #FF9800 橙色
+                { deg: 85, hsl: [4, 90, 58] }      // #F44336 红色
+            ];
+            var a = stops[0], b = stops[1];
+            if (t > stops[1].deg) { a = stops[1]; b = stops[2]; }
+            var ratio = (t - a.deg) / (b.deg - a.deg);
+            var hsl = a.hsl.map(function (c, i) { return Math.round(c + (b.hsl[i] - c) * ratio); });
+            return 'hsl(' + hsl[0] + ',' + hsl[1] + '%,' + hsl[2] + '%)';
+        }
         var lastCpu = os.cpus().map(c => c.times);
         function cpuUsage() {
             var now = os.cpus().map(c => c.times);
@@ -6794,7 +6808,11 @@
                     var memTotal = parseInt(parts[3].trim());
                     var vram = memTotal > 0 ? Math.round(memUsed / memTotal * 100) : 0;
                     if (!isNaN(util)) { setRing($('monGpu'), util); $('monGpuTxt').textContent = util + '%'; }
-                    if (!isNaN(temp)) $('monGpuTemp').textContent = temp + '°';
+                    if (!isNaN(temp)) {
+                        $('monGpuTemp').textContent = temp + '°';
+                        var tempRing = $('monGpuTempRing');
+                        if (tempRing) tempRing.style.setProperty('stroke', tempRingColor(temp), 'important');
+                    }
                     if (!isNaN(vram)) { setRing($('monVram'), vram); $('monVramTxt').textContent = vram + '%'; }
                 }
             });
