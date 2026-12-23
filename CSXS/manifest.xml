@@ -42,15 +42,15 @@
           <Geometry>
             <Size>
               <Width>360</Width>
-              <Height>560</Height>
+              <Height>760</Height>
             </Size>
             <MinSize>
               <Width>360</Width>
-              <Height>420</Height>
+              <Height>600</Height>
             </MinSize>
             <MaxSize>
               <Width>1600</Width>
-              <Height>1200</Height>
+              <Height>9999</Height>
             </MaxSize>
           </Geometry>
         </UI>
