@@ -7254,6 +7254,24 @@
         }, 2000);
         setTimeout(function () { cpuUsage(); updateRam(); updateGpu(); }, 500);
     })();
+    // 鼠标单击按钮边框动效（事件委托，覆盖页面内所有静态与动态生成的按钮）
+    (function initButtonClickEffect() {
+        if (window.__btnClickFxBound) return;
+        window.__btnClickFxBound = true;
+        document.addEventListener('mousedown', function (e) {
+            if (e.button !== 0) return;
+            var el = e.target;
+            var btn = el && el.closest ? el.closest('button') : null;
+            if (!btn || btn.disabled) return;
+            btn.classList.remove('btn-click-pulse');
+            void btn.offsetWidth;
+            btn.classList.add('btn-click-pulse');
+            if (btn.__clickFxTimer) clearTimeout(btn.__clickFxTimer);
+            btn.__clickFxTimer = setTimeout(function () {
+                btn.classList.remove('btn-click-pulse');
+            }, 540);
+        }, true);
+    })();
     applyComplexSettings();
     initMaskBrush();
     setBusy(false);

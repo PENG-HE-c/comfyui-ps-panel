@@ -229,6 +229,12 @@ textarea { resize: vertical; line-height: 1.5; }
   font-size: 14px;
   cursor: pointer;
 }
+@keyframes btnClickBorderPulse {
+  0% { box-shadow: 0 0 0 0 rgba(90, 141, 255, 0.75), inset 0 0 0 2px rgba(160, 205, 255, 1); }
+  45% { box-shadow: 0 0 0 4px rgba(90, 141, 255, 0.32), inset 0 0 0 2px rgba(160, 205, 255, 0.72); }
+  100% { box-shadow: 0 0 0 8px rgba(90, 141, 255, 0), inset 0 0 0 2px rgba(160, 205, 255, 0); }
+}
+button.btn-click-pulse { animation: btnClickBorderPulse 0.52s ease-out; }
 .btn:hover { background: #46465a; }
 .btn.primary { background: #4a7dff; color: #fff; font-weight: 600; }
 .btn.primary:hover { background: #3d6df0; }
