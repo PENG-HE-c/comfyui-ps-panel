@@ -127,7 +127,7 @@
           <div class="settings-group-title" data-settings-title="cpu">CPU 温度监测<span class="settings-group-arrow">›</span></div>
           <div class="settings-group-body">
             <div class="settings-sidebar-head">CPU 温度监测</div>
-            <button id="btnCpuTemp" type="button" class="btn small" style="width:100%;padding:5px 8px;" title="按需启用 CPU 温度监测（需要管理员授权安装开源传感器组件）">启用 CPU 温度监测</button>
+            <button id="btnCpuTemp" type="button" class="btn small" style="width:100%;padding:5px 8px;" title="按需启用 CPU 温度监测（需要管理员授权安装开源传感器组件）">启用</button>
             <div id="cpuTempStatus" style="display:none;font-size:11px;line-height:1.5;margin-top:4px;color:#888;word-break:break-all;text-align:left;"></div>
           </div>
         </div>
@@ -658,7 +658,7 @@
           - PS 脚本：点击 + 添加本地 .jsx 到 ps-scripts 文件夹，- 删除，选择后点击「执行该脚本」运行<br>
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
           - 合并启停键：点击「合并启停键」后按钮文字变为「分离启停键」，并在下方显示「启动按钮 / 停止按钮」底色选择器；「启动 ComfyUI / 结束 ComfyUI」合并为一个按钮（启动绿色 / 结束红色），底部「启动任务 / 取消任务」也合并为一个按钮（启动绿色 / 取消红色），按当前状态自动切换<br>
-          - CPU 温度监测（可选组件，默认不启用）：点击「启用 CPU 温度监测」后按需下载开源组件 LibreHardwareMonitor 到用户目录（约 6.3 MB），经管理员授权后在本机 127.0.0.1 读取温度；启用后顶部显示 CPU° 圆环，颜色随 25°–85° 绿→橙→红渐变；再次点击「停用 CPU 温度监测」可移除自启动并关闭后台组件<br>
+          - CPU 温度监测（可选组件，默认不启用）：点击「启用」后按需下载开源组件 LibreHardwareMonitor 到用户目录（约 6.3 MB），经管理员授权后在本机 127.0.0.1 读取温度；启用后顶部显示 CPU° 圆环，颜色随 25°–85° 绿→橙→红渐变；再次点击「停用」可移除自启动并关闭后台组件<br>
           - 在线更新：点击后检查 GitHub 与国内镜像连通性并比对仓库与本地目录哈希；哈希一致提示「当前已是最新版本」，哈希不同自动下载并解压覆盖安装目录，完成后自动刷新插件；全部不可用时提示「网络状态不佳，请重试」<br>
           - 自动更新：默认勾选，每 24 小时首次打开插件时自动检测一次仓库与本地目录哈希，发现更新自动下载覆盖并刷新插件；取消勾选后不再自动检测</p>
 

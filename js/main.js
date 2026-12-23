@@ -7048,13 +7048,13 @@
                 return;
             }
             if (cpuTempEnabled) {
-                btn.textContent = '停用 CPU 温度监测';
+                btn.textContent = '停用';
                 btn.title = '点击停用 CPU 温度监测并移除后台组件自启动';
                 btn.style.setProperty('background', '#4a7dff', 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
                 btn.style.setProperty('border-color', '#4a7dff', 'important');
             } else {
-                btn.textContent = '启用 CPU 温度监测';
+                btn.textContent = '启用';
                 btn.title = '按需启用 CPU 温度监测（需要管理员授权安装开源传感器组件）';
                 btn.style.removeProperty('background');
                 btn.style.removeProperty('color');
