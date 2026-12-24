@@ -4652,6 +4652,11 @@
         taskBusy = !!busy;
         $('btnRun').disabled = busy;
         $('btnCancel').disabled = !busy;
+        // 任务运行期间锁定工作流下拉框，防止运行中切换工作流导致上下文错位；完成/取消后解锁
+        var wfSelEl = $('wfSel');
+        if (wfSelEl) wfSelEl.disabled = busy;
+        var liveWfSelEl = $('livepaintWfSel');
+        if (liveWfSelEl) liveWfSelEl.disabled = busy;
         refreshMergedTaskButton();
         var anim = $('loadingAnim');
         var stat = $('loadingStatic');
