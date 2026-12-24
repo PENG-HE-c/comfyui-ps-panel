@@ -4902,6 +4902,62 @@
 
     // 状态日志框显隐：设置菜单中的按钮控制，选择写入 localStorage 并自动镜像到磁盘
     var LOG_VISIBLE_KEY = 'comfyui-log-visible';
+    var PANEL_MIN_HEIGHT_HIDDEN = 670;
+    var panelAutoExpandedHeight = 0;
+    var panelResizeTimer = null;
+
+    // 计算当前状态下的总面板最小高度：上贴片 + 中间贴片最小 230 + 下贴片 + 间距/内边距
+    function measurePanelMinHeight(visible) {
+        if (!visible) return PANEL_MIN_HEIGHT_HIDDEN;
+        try {
+            var body = document.body;
+            var topbar = document.querySelector('.topbar');
+            var tabbar = document.querySelector('.tab-bar');
+            var footer = document.querySelector('.footer');
+            if (!body || !topbar || !tabbar || !footer) return PANEL_MIN_HEIGHT_HIDDEN;
+            var bodyCS = window.getComputedStyle(body);
+            var tabCS = window.getComputedStyle(tabbar);
+            var footerCS = window.getComputedStyle(footer);
+            var topPatchH = tabbar.getBoundingClientRect().bottom - topbar.getBoundingClientRect().top;
+            var footerH = footer.getBoundingClientRect().height;
+            var padV = (parseFloat(bodyCS.paddingTop) || 0) + (parseFloat(bodyCS.paddingBottom) || 0);
+            var tabGap = parseFloat(tabCS.marginBottom) || 0;
+            var footerGap = parseFloat(footerCS.marginTop) || 0;
+            var needed = padV + topPatchH + tabGap + 230 + footerGap + footerH;
+            return Math.max(PANEL_MIN_HEIGHT_HIDDEN, Math.ceil(needed));
+        } catch (e) {
+            return PANEL_MIN_HEIGHT_HIDDEN;
+        }
+    }
+
+    function resizePanelContentHeight(height) {
+        height = Math.round(height);
+        try {
+            if (window.__adobe_cep__ && typeof window.__adobe_cep__.resizeContent === 'function') {
+                window.__adobe_cep__.resizeContent(Math.round(window.innerWidth || 360), height);
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    // 自动调整面板最小高度：隐藏日志时 670；显示日志时按实际日志高度增高，避免底部被裁剪
+    function syncPanelMinHeight(visible) {
+        var needed = measurePanelMinHeight(visible);
+        var curH = window.innerHeight || 0;
+        if (!visible) {
+            if (panelAutoExpandedHeight && curH <= panelAutoExpandedHeight + 2) {
+                resizePanelContentHeight(PANEL_MIN_HEIGHT_HIDDEN);
+            }
+            panelAutoExpandedHeight = 0;
+            return needed;
+        }
+        if (curH < needed) {
+            if (resizePanelContentHeight(needed)) panelAutoExpandedHeight = needed;
+        }
+        return needed;
+    }
+
     function isLogVisible() {
         return localStorage.getItem(LOG_VISIBLE_KEY) !== '0';
     }
@@ -4927,6 +4983,7 @@
             localStorage.setItem(LOG_VISIBLE_KEY, visible ? '1' : '0');
             if (window.__prefsFlush) window.__prefsFlush([LOG_VISIBLE_KEY]);
         }
+        syncPanelMinHeight(visible);
     }
     $('btnToggleLog').onclick = function () {
         var visible = !isLogVisible();
@@ -4934,6 +4991,25 @@
         if (visible) log('→ 状态日志已显示', 'info');
     };
     applyLogVisibility(isLogVisible(), false);
+    setTimeout(function () { if (isLogVisible()) syncPanelMinHeight(true); }, 150);
+
+    // 日志显示期间，用户手动向下拖拽窗口时自动顶回所需最小高度
+    window.addEventListener('resize', function () {
+        if (!isLogVisible()) return;
+        if (panelResizeTimer) clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(function () {
+            panelResizeTimer = null;
+            if (!isLogVisible()) return;
+            var needed = measurePanelMinHeight(true);
+            var curH = window.innerHeight || 0;
+            if (curH < needed) {
+                if (resizePanelContentHeight(needed)) panelAutoExpandedHeight = needed;
+            } else if (panelAutoExpandedHeight && curH > panelAutoExpandedHeight + 2) {
+                // 用户自己把面板拉得更高，隐藏日志时不再强制缩回
+                panelAutoExpandedHeight = 0;
+            }
+        }, 80);
+    });
 
     // 合并启停键：将 ComfyUI 启停与任务启停分别合并为单个按钮，状态持久化
     var MERGE_TOGGLES_KEY = 'comfyui-merge-toggles';
