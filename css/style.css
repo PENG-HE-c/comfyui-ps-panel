@@ -451,6 +451,36 @@ body::-webkit-scrollbar-thumb,
   from { background-position: -220px 0; }
   to { background-position: 0 0; }
 }
+/* ---------- 红色闪电进度条样式（配合 progress-lightning.js） ---------- */
+.progress-lightning-fx { display: none; position: absolute; left: -10px; top: 50%; width: calc(100% + 20px); height: 44px; transform: translateY(-50%); pointer-events: none; z-index: 2; }
+.progress-wrap.lightning-mode { margin-left: 0; width: auto; border: 1px solid transparent !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
+.progress-wrap.lightning-mode .progress-lightning-fx { display: block; }
+.progress-wrap.lightning-mode.animate .flame,
+.progress-wrap.lightning-mode .flame { display: none !important; }
+.progress-wrap.lightning-mode .progress-track {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #1d0509, #0b0205);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 72, 72, .28),
+    0 0 16px rgba(255, 32, 36, .20),
+    inset 0 2px 5px rgba(0, 0, 0, .78),
+    inset 0 -1px 0 rgba(255, 130, 120, .12);
+  overflow: hidden;
+}
+.progress-wrap.lightning-mode .progress {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, .04) 42%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #64040f 0%, #c70b1a 38%, #ff232b 74%, #ff644f 100%);
+  box-shadow: inset 0 -2px 5px rgba(50, 0, 4, .55), 0 0 10px rgba(255, 36, 44, .55);
+  transition: width .3s ease;
+  position: relative;
+}
 .progress-status { margin-top: 6px; font-size: 11px; color: #a0a8c0; min-height: 16px; font-family: Consolas, monospace; margin-bottom: -4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px; }
 .progress-status.status-failed { color: #ff4d4f !important; }
 .hidden { display: none; }

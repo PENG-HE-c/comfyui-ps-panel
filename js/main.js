@@ -719,6 +719,7 @@
     var progressStyleCurrent = 'default';
     var progressPct = 0;
     var progressFlameBar = null;
+    var progressLightningBar = null;
     function getProgressFlameBar() {
         if (!window.RocketFlameBar) return null;
         if (!progressFlameBar) {
@@ -729,29 +730,55 @@
         }
         return progressFlameBar;
     }
-    function syncProgressFlame(forceResize) {
+    function getProgressLightningBar() {
+        if (!window.RedLightningBar) return null;
+        if (!progressLightningBar) {
+            var canvas = $('progressLightningFx');
+            var track = $('progressTrack');
+            if (!canvas || !track) return null;
+            progressLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85 });
+        }
+        return progressLightningBar;
+    }
+    function syncProgressFx(forceResize) {
         var wrap = $('progressWrap');
         if (!wrap) return;
         var isFlame = progressStyleCurrent === 'flame';
+        var isLightning = progressStyleCurrent === 'lightning';
         var wasFlame = wrap.classList.contains('flame-mode');
+        var wasLightning = wrap.classList.contains('lightning-mode');
         if (isFlame) wrap.classList.add('flame-mode');
         else wrap.classList.remove('flame-mode');
-        if (!isFlame) {
-            if (progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
-            return;
-        }
-        var bar = getProgressFlameBar();
-        if (!bar) return;
-        if (forceResize || !wasFlame) bar.resize();
-        bar.setProgress(progressPct, !!forceResize);
+        if (isLightning) wrap.classList.add('lightning-mode');
+        else wrap.classList.remove('lightning-mode');
+
+        if (!isFlame && progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
+        if (!isLightning && progressLightningBar && progressLightningBar.active) progressLightningBar.setActive(false);
+
         var wantActive = wrap.classList.contains('animate');
-        if (wantActive !== !!bar.active) bar.setActive(wantActive);
+
+        if (isFlame) {
+            var fbar = getProgressFlameBar();
+            if (fbar) {
+                if (forceResize || !wasFlame) fbar.resize();
+                fbar.setProgress(progressPct, !!forceResize);
+                if (wantActive !== !!fbar.active) fbar.setActive(wantActive);
+            }
+        }
+        if (isLightning) {
+            var lbar = getProgressLightningBar();
+            if (lbar) {
+                if (forceResize || !wasLightning) lbar.resize();
+                lbar.setProgress(progressPct, !!forceResize);
+                if (wantActive !== !!lbar.active) lbar.setActive(wantActive);
+            }
+        }
     }
     function applyProgressStyle(style) {
-        progressStyleCurrent = style === 'flame' ? 'flame' : 'default';
+        progressStyleCurrent = (style === 'flame' || style === 'lightning') ? style : 'default';
         var radios = document.querySelectorAll('input[name="progressStyle"]');
         Array.prototype.forEach.call(radios, function (r) { r.checked = (r.value === progressStyleCurrent); });
-        syncProgressFlame(true);
+        syncProgressFx(true);
     }
     function setProgress(pct) {
         var bar = $('progress');
@@ -765,7 +792,7 @@
             bar.style.width = n + '%';
             wrap.classList.add('animate');
         }
-        syncProgressFlame(false);
+        syncProgressFx(false);
     }
     function setStatus(txt) {
         var el = $('progressStatus');
@@ -5514,14 +5541,14 @@
         });
     })();
 
-    // 进度条样式：默认进度条 / 蓝色火焰进度条
+    // 进度条样式：默认进度条 / 蓝色火焰进度条 / 红色闪电进度条
     (function initProgressStyle() {
         var saved = 'default';
         try { saved = localStorage.getItem(PROGRESS_STYLE_KEY) || 'default'; } catch (e) {}
         applyProgressStyle(saved);
         document.querySelectorAll('input[name="progressStyle"]').forEach(function (radio) {
             radio.onchange = function () {
-                var val = this.value === 'flame' ? 'flame' : 'default';
+                var val = (this.value === 'flame' || this.value === 'lightning') ? this.value : 'default';
                 if (progressStyleCurrent === val) return;
                 applyProgressStyle(val);
                 try { localStorage.setItem(PROGRESS_STYLE_KEY, val); } catch (e) {}
@@ -7671,7 +7698,7 @@
                             log('✓ 已置入 Photoshop（' + importMode + '）', 'ok');
                             setProgress(100);
                             $('progressWrap').classList.remove('animate');
-                            syncProgressFlame(false);
+                            syncProgressFx(false);
                             setStatus('完成');
                             state.apiAbortController = null;
                             return;
@@ -7715,7 +7742,7 @@
             log('✓ 已置入 Photoshop（' + importMode + '）', 'ok');
             setProgress(100);
             $('progressWrap').classList.remove('animate');
-            syncProgressFlame(false);
+            syncProgressFx(false);
             setStatus('完成');
             state.apiAbortController = null;
         }
