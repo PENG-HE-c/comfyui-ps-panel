@@ -3014,9 +3014,220 @@
 
     var comfyStarting = false;
     var comfyStopping = false;
-    $('btnStartComfy').onclick = function () {
+    var comfyRetrying = false;
+    var comfyHung = false;
+    var hungProbeSeq = 0;
+
+    function localPortForBase(base) {
+        var m = /^(?:https?:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?/i.exec(String(base || '').trim());
+        if (!m) return 0;
+        var p = parseInt(m[2] || '8188', 10);
+        return (p > 0 && p < 65536) ? p : 0;
+    }
+
+    function probeLocalPort(port) {
+        return new Promise(function (resolve) {
+            var net;
+            try { net = require('net'); } catch (e) { resolve(false); return; }
+            var done = false;
+            var sock = null;
+            function finish(v) {
+                if (done) return;
+                done = true;
+                try { if (sock) sock.destroy(); } catch (e) {}
+                resolve(v);
+            }
+            try {
+                sock = net.connect({ host: '127.0.0.1', port: port });
+                sock.setTimeout(800, function () { finish(false); });
+                sock.once('connect', function () { finish(true); });
+                sock.once('error', function () { finish(false); });
+            } catch (e) { finish(false); }
+        });
+    }
+
+    var comfyProcCache = { at: 0, alive: false };
+    function resetComfyProcCache() {
+        comfyProcCache.at = 0;
+        comfyProcCache.alive = false;
+    }
+
+    // 服务无响应时再检查配置目录下是否残留 python/pythonw/ComfyUI 进程（卡死或重复启动）
+    function probeComfyProcessAlive() {
+        var now = Date.now();
+        if (comfyProcCache.at && (now - comfyProcCache.at) < 8000) {
+            return Promise.resolve(comfyProcCache.alive);
+        }
+        return new Promise(function (resolve) {
+            try {
+                var comfyDir = $('comfyDir').value.trim() || '';
+                var root = comfyDir.replace(/\//g, '\\').replace(/\\+$/, '');
+                var inst = comfyInstall(root);
+                if (inst.root) root = inst.root;
+                root = String(root).replace(/'/g, "''");
+                var psCmd = "$r='" + root + "'; " +
+                    "$k=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { " +
+                    "($_.ProcessName -eq 'pythonw' -or $_.ProcessName -eq 'python' -or $_.ProcessName -eq 'ComfyUI' -or $_.ProcessName -eq 'comfyui') -and $_.Path -and " +
+                    "($_.Path -like ($r + '\\*')) }); " +
+                    "if($k.Count -gt 0){ Write-Output ('ALIVE=' + $k.Count) } else { Write-Output 'ALIVE=0' }";
+                var { execFile } = require('child_process');
+                execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psCmd],
+                    { windowsHide: true, timeout: 5000 },
+                    function (err, stdout) {
+                        var m = /ALIVE=(\d+)/.exec(String(stdout || ''));
+                        var alive = !!(m && parseInt(m[1], 10) > 0);
+                        comfyProcCache.at = Date.now();
+                        comfyProcCache.alive = alive;
+                        resolve(alive);
+                    });
+            } catch (e) { resolve(false); }
+        });
+    }
+
+    // 端口还在监听但 HTTP 不响应，或服务离线但仍有 ComfyUI 进程残留 → 判定为进程卡死；只探测本机
+    function probeAnyLocalComfyPort() {
+        var ports = [];
+        function add(base) {
+            var p = localPortForBase(base);
+            if (p && ports.indexOf(p) < 0) ports.push(p);
+        }
+        add(getServer());
+        try { comfyLogUrls().forEach(add); } catch (e) {}
+        add(DEFAULT_SERVER);
+        if (!ports.length) return Promise.resolve(false);
+        return new Promise(function (resolve) {
+            var i = 0, done = false;
+            function next() {
+                if (done) return;
+                if (i >= ports.length) { done = true; resolve(false); return; }
+                probeLocalPort(ports[i++]).then(function (ok) {
+                    if (done) return;
+                    if (ok) { done = true; resolve(true); }
+                    else next();
+                });
+            }
+            next();
+        });
+    }
+
+    function setComfyHung(hung) {
+        hung = !!hung;
+        comfyHung = hung;
         try {
-            log('→ 启动 ComfyUI…', 'info');
+            var el = $('comfyStatus');
+            if (el && el.getAttribute('data-online') !== '1') {
+                if (hung) {
+                    el.textContent = '本地ComfyUI无响应（可点击重试）';
+                    el.style.color = '#e74c3c';
+                    el.setAttribute('data-online', '0');
+                } else if (String(el.textContent || '').indexOf('无响应') >= 0) {
+                    el.textContent = '本地ComfyUI未连接';
+                    el.style.color = '#e74c3c';
+                    el.setAttribute('data-online', '0');
+                }
+            }
+        } catch (e) {}
+        refreshComfyButtons();
+    }
+
+    function refreshComfyHungByPort() {
+        if (comfyStarting || comfyStopping || comfyRetrying) return;
+        var seq = ++hungProbeSeq;
+        probeAnyLocalComfyPort().then(function (listening) {
+            if (listening) return true;
+            return probeComfyProcessAlive();
+        }).then(function (abnormal) {
+            if (seq !== hungProbeSeq) return;
+            if (comfyStarting || comfyStopping || comfyRetrying) return;
+            var online = false;
+            try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
+            if (online) return;
+            setComfyHung(!!abnormal);
+        });
+    }
+
+    // 结束指定安装目录下的 ComfyUI 进程；返回实际结束的进程数
+    function killComfyProcesses(callback) {
+        try {
+            var comfyDir = $('comfyDir').value.trim() || '';
+            var root = comfyDir.replace(/\//g, '\\').replace(/\\+$/, '');
+            var inst = comfyInstall(root);
+            if (inst.root) root = inst.root;
+            root = String(root).replace(/'/g, "''");
+            var psCmd = '';
+            if (inst.mode === 'desktop') {
+                psCmd = "$r='" + root + "'; " +
+                    "$k=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { " +
+                    "$_.ProcessName -eq 'ComfyUI' -or " +
+                    "(($_.ProcessName -eq 'python' -or $_.ProcessName -eq 'pythonw') -and $_.Path -and ($_.Path -like ($r + '\\*')) ) }); " +
+                    "if($k.Count -eq 0){ $k=@(Get-CimInstance Win32_Process -Filter \"Name='ComfyUI.exe'\" -ErrorAction SilentlyContinue) }; " +
+                    "$k | ForEach-Object { if($_ -is [System.Diagnostics.Process]){ Stop-Process -Id $_.Id -Force } else { Stop-Process -Id $_.ProcessId -Force } }; " +
+                    "Write-Output ('KILLED=' + @($k).Count)";
+            } else {
+                psCmd = "$r='" + root + "'; " +
+                    "$k=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { " +
+                    "($_.ProcessName -eq 'pythonw' -or $_.ProcessName -eq 'python') -and $_.Path -and " +
+                    "($_.Path -like ($r + '\\python\\*') -or $_.Path -like ($r + '\\*')) }); " +
+                    "if($k.Count -eq 0){ " +
+                    "$k=@(Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction SilentlyContinue | " +
+                    "Where-Object { $_.CommandLine -and ($_.CommandLine -match 'main\\.py') -and ($_.CommandLine -match 'ComfyUI') }) }; " +
+                    "$k | ForEach-Object { if($_ -is [System.Diagnostics.Process]){ Stop-Process -Id $_.Id -Force } else { Stop-Process -Id $_.ProcessId -Force } }; " +
+                    "Write-Output ('KILLED=' + @($k).Count)";
+            }
+            var { execFile } = require('child_process');
+            execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psCmd],
+                { windowsHide: true, timeout: 15000 },
+                function (err, stdout) {
+                    var m = /KILLED=(\d+)/.exec(String(stdout || ''));
+                    var n = m ? parseInt(m[1], 10) : 0;
+                    if (callback) callback(n, err);
+                });
+        } catch (e) {
+            if (callback) callback(0, e);
+        }
+    }
+
+    // 清理卡死进程后自动启动
+    function retryComfyUI() {
+        if (comfyStarting || comfyStopping || comfyRetrying) return;
+        comfyRetrying = true;
+        comfyHung = false;
+        hungProbeSeq++;
+        resetComfyProcCache();
+        refreshComfyButtons();
+        log('→ 检测到 ComfyUI 进程无响应，正在清理相关进程并重试…', 'warn');
+        try {
+            $('startProgress').style.display = 'block';
+            $('startProgressBar').style.background = '#f39c12';
+            $('startProgressText').textContent = '正在清理无响应进程…';
+            $('comfyStatus').textContent = '正在清理无响应进程并重试…';
+            $('comfyStatus').style.color = '#f39c12';
+            $('comfyStatus').setAttribute('data-online', '0');
+        } catch (e) {}
+        killComfyProcesses(function (n, err) {
+            if (n > 0) {
+                log('✓ 已清理 ' + n + ' 个无响应的 ComfyUI 进程', 'ok');
+            } else {
+                log('⚠ 未找到可清理的 ComfyUI 进程，直接重试启动', 'warn');
+            }
+            setTimeout(function () {
+                comfyRetrying = false;
+                comfyStarting = false;
+                comfyHung = false;
+                resetComfyProcCache();
+                refreshComfyButtons();
+                startComfyUI(true);
+            }, n > 0 ? 800 : 200);
+        });
+    }
+
+    function startComfyUI(fromRetry) {
+        comfyHung = false;
+        hungProbeSeq++;
+        resetComfyProcCache();
+        refreshComfyButtons();
+        try {
+            log(fromRetry ? '→ 正在重新启动 ComfyUI…' : '→ 启动 ComfyUI…', 'info');
 
             // 显示进度条（绿色循环动画）
             $('startProgress').style.display = 'block';
@@ -3071,7 +3282,7 @@
 
             $('startProgressText').textContent = '正在发送启动命令…';
             comfyStarting = true;
-            refreshMergedComfyButton();
+            refreshComfyButtons();
 
             // 检测 git（仅独立部署需要，桌面版自带运行环境）
             var gitExe = '';
@@ -3179,21 +3390,47 @@
                 clearInterval(logInterval);
                 clearInterval(statusInterval);
                 comfyStarting = false;
-                refreshMergedComfyButton();
+                refreshComfyButtons();
                 checkComfyStatus();
             }, inst.mode === 'desktop' ? 180000 : 90000);
         } catch (e) {
             comfyStarting = false;
-            refreshMergedComfyButton();
+            refreshComfyButtons();
             log('✗ 启动失败: ' + (e.message || e), 'err');
         }
+    }
+
+    // 启动前先快速确认端口是否被卡死进程占用，避免再拉起第二个实例
+    $('btnStartComfy').onclick = function () {
+        if (comfyStarting || comfyStopping || comfyRetrying) return;
+        var online = false;
+        try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
+        if (online) {
+            log('→ ComfyUI 已连接，无需重复启动', 'info');
+            return;
+        }
+        if (comfyHung) { retryComfyUI(); return; }
+        comfyStarting = true;
+        refreshComfyButtons();
+        probeAnyLocalComfyPort().then(function (listening) {
+            comfyStarting = false;
+            if (comfyStopping || comfyRetrying) return;
+            if (listening) {
+                setComfyHung(true);
+                retryComfyUI();
+            } else {
+                startComfyUI(false);
+            }
+        });
     };
 
     $('btnStopComfy').onclick = function () {
         try {
             log('→ 结束 ComfyUI…', 'info');
             comfyStopping = true;
-            refreshMergedComfyButton();
+            comfyHung = false;
+            hungProbeSeq++;
+            refreshComfyButtons();
 
             // 立刻给出“正在结束”的状态，别让旧的“已连接”一直挂着
             try {
@@ -3207,54 +3444,20 @@
             $('startProgressBar').style.background = '#2196F3';
             $('startProgressText').textContent = '正在结束…';
 
-            var comfyDir = $('comfyDir').value.trim() || '';
-            var root = comfyDir.replace(/\//g, '\\').replace(/\\+$/, '');
-            var pywPath = root + '\\python\\pythonw.exe';
-            var inst = comfyInstall(root);
-            if (inst.root) root = inst.root;
-            if (inst.mode) pywPath = root + '\\python\\pythonw.exe';
-
-            // 结束进程：pythonw / python 都要认（.bat 启动的整合包用的是 python.exe），
-            // 优先按「本安装目录下的路径」匹配，匹配不到再用命令行兜底找 ComfyUI\main.py
-            var { execFile } = require('child_process');
-            var psCmd = '';
-            if (inst.mode === 'desktop') {
-                psCmd = "$r='" + root + "'; " +
-                    "$k=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { " +
-                    "$_.ProcessName -eq 'ComfyUI' -or " +
-                    "(($_.ProcessName -eq 'python' -or $_.ProcessName -eq 'pythonw') -and $_.Path -and ($_.Path -like ($r + '\\*')) ) }); " +
-                    "if($k.Count -eq 0){ $k=@(Get-CimInstance Win32_Process -Filter \"Name='ComfyUI.exe'\" -ErrorAction SilentlyContinue) }; " +
-                    "$k | ForEach-Object { if($_ -is [System.Diagnostics.Process]){ Stop-Process -Id $_.Id -Force } else { Stop-Process -Id $_.ProcessId -Force } }; " +
-                    "Write-Output ('KILLED=' + @($k).Count)";
-            } else {
-                psCmd = "$r='" + root + "'; " +
-                    "$k=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { " +
-                    "($_.ProcessName -eq 'pythonw' -or $_.ProcessName -eq 'python') -and $_.Path -and " +
-                    "($_.Path -like ($r + '\\python\\*') -or $_.Path -like ($r + '\\*')) }); " +
-                    "if($k.Count -eq 0){ " +
-                    "$k=@(Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction SilentlyContinue | " +
-                    "Where-Object { $_.CommandLine -and ($_.CommandLine -match 'main\\.py') -and ($_.CommandLine -match 'ComfyUI') }) }; " +
-                    "$k | ForEach-Object { if($_ -is [System.Diagnostics.Process]){ Stop-Process -Id $_.Id -Force } else { Stop-Process -Id $_.ProcessId -Force } }; " +
-                    "Write-Output ('KILLED=' + @($k).Count)";
-            }
-
-            execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psCmd],
-                { windowsHide: true, timeout: 15000 },
-                function (err, stdout) {
-                    var m = /KILLED=(\d+)/.exec(String(stdout || ''));
-                    var n = m ? parseInt(m[1], 10) : 0;
-                    if (n > 0) {
-                        log('✓ 已结束 ComfyUI（结束 ' + n + ' 个进程）', 'ok');
-                        // 进程确实被杀掉了：立即给出“未连接”，不等异步探测
-                        setStatusOffline('本地ComfyUI未连接');
-                    } else {
-                        log('✗ 没有找到正在运行的 ComfyUI 进程（可能不是用本目录启动的，或已经退出了）', 'err');
-                    }
-                    comfyStopping = false;
-                    refreshMergedComfyButton();
-                    // 再按真实探测确认一次（服务确实没了就保持红色；如果还有别的实例则改回已连接）
-                    checkComfyStatus(true);
-                });
+            // 结束进程：pythonw / python 都要认（.bat 启动的整合包用的是 python.exe）
+            killComfyProcesses(function (n, err) {
+                if (n > 0) {
+                    log('✓ 已结束 ComfyUI（结束 ' + n + ' 个进程）', 'ok');
+                    // 进程确实被杀掉了：立即给出“未连接”，不等异步探测
+                    setStatusOffline('本地ComfyUI未连接');
+                } else {
+                    log('✗ 没有找到正在运行的 ComfyUI 进程（可能不是用本目录启动的，或已经退出了）', 'err');
+                }
+                comfyStopping = false;
+                refreshComfyButtons();
+                // 再按真实探测确认一次（服务确实没了就保持红色；如果还有别的实例则改回已连接）
+                checkComfyStatus(true);
+            });
 
             // 轮询检测是否已断开（直接打已知地址，比整轮自动检索快得多），断开即刷新状态
             var stopCheckCount = 0;
@@ -3274,13 +3477,13 @@
                     clearInterval(stopInterval);
                     $('startProgress').style.display = 'none';
                     comfyStopping = false;
-                    refreshMergedComfyButton();
+                    refreshComfyButtons();
                     checkComfyStatus(true);
                 }
             }, 1500);
         } catch (e) {
             comfyStopping = false;
-            refreshMergedComfyButton();
+            refreshComfyButtons();
             $('startProgress').style.display = 'none';
             log('✗ 结束失败: ' + (e.message || e), 'err');
         }
@@ -3303,6 +3506,10 @@
             $('comfyStatus').style.color = '#e74c3c';
             $('comfyStatus').setAttribute('data-online', '0');
         } catch (e) {}
+        comfyHung = false;
+        hungProbeSeq++;
+        resetComfyProcCache();
+        refreshComfyButtons();
         diag('status direct offline: ' + (txt || ''));
     }
     function checkComfyStatus(force) {
@@ -3330,14 +3537,29 @@
             try { setServer(base); } catch (e) {}
             statusLastOkAt = Date.now();
             diag('status#' + my + ' ok ' + base);
+            comfyHung = false;
+            hungProbeSeq++;
+            resetComfyProcCache();
             setStatus('本地ComfyUI已连接 · ' + String(base).replace(/^https?:\/\//, ''), '#27ae60', '1');
-            if (comfyStarting) { comfyStarting = false; refreshMergedComfyButton(); }
+            if (comfyStarting) comfyStarting = false;
+            refreshComfyButtons();
         };
         var markBad = function () {
             diag('status#' + my + ' offline');
+            if (comfyRetrying) {
+                // 正在执行“清理卡死进程并重试”，保持重试状态，不让离线探测覆盖进度提示
+                done = true;
+                statusBusy = false;
+                return;
+            }
             // 任何链确认断开都直接写；但如果 4 秒内刚有链确认过在线，就别用旧结论把它盖掉
             var trust = Date.now() - statusLastOkAt > 4000 || my === statusSeq;
-            setStatus('本地ComfyUI未连接', '#e74c3c', '0', trust);
+            if (comfyHung && !(comfyStarting || comfyStopping)) {
+                setStatus('本地ComfyUI无响应（可点击重试）', '#e74c3c', '0', trust);
+            } else {
+                setStatus('本地ComfyUI未连接', '#e74c3c', '0', trust);
+            }
+            if (!(comfyStarting || comfyStopping)) refreshComfyHungByPort();
         };
         try {
             // 已知地址只给 3 秒；拖住就转去按日志/端口重新检索（检索本身再限 6 秒）
@@ -5047,19 +5269,49 @@
         refreshMergedComfyButton();
         refreshMergedTaskButton();
     }
+    function refreshComfyButtons() {
+        var online = false;
+        try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
+        var starting = !!comfyStarting || !!comfyRetrying;
+        var stopping = !!comfyStopping;
+        var hung = !!comfyHung && !starting && !stopping && !online;
+        var startBtn = $('btnStartComfy');
+        if (startBtn) {
+            if (comfyRetrying) {
+                startBtn.textContent = '🔄 重试中…';
+                startBtn.title = '正在清理无响应进程并重新启动';
+            } else {
+                startBtn.textContent = hung ? '🔄 重试 ComfyUI' : '🚀 启动 ComfyUI';
+                startBtn.title = hung ? '清除卡死的 ComfyUI 进程并重新启动' : '启动本地 ComfyUI';
+            }
+            startBtn.disabled = starting || stopping;
+        }
+        var stopBtn = $('btnStopComfy');
+        if (stopBtn) stopBtn.disabled = starting || stopping;
+        refreshMergedComfyButton();
+    }
     function refreshMergedComfyButton() {
         var btn = $('btnComfyToggle');
         if (!btn) return;
         var online = false;
         try { online = $('comfyStatus') && $('comfyStatus').getAttribute('data-online') === '1'; } catch (e) {}
         var stopping = !!comfyStopping;
-        var starting = !!comfyStarting;
+        var starting = !!comfyStarting || !!comfyRetrying;
         var showStop = stopping || (!starting && online);
+        var hung = !!comfyHung && !starting && !stopping && !online;
         btn.classList.remove('success', 'danger');
         if (showStop) {
             btn.classList.add('danger');
             btn.textContent = '⏹️ 结束 ComfyUI';
             btn.title = '结束本地 ComfyUI';
+        } else if (starting) {
+            btn.classList.add('success');
+            btn.textContent = comfyRetrying ? '🔄 正在重试 ComfyUI…' : '🚀 启动 ComfyUI';
+            btn.title = comfyRetrying ? '正在清理无响应进程并重新启动' : '正在启动本地 ComfyUI…';
+        } else if (hung) {
+            btn.classList.add('success');
+            btn.textContent = '🔄 重试 ComfyUI';
+            btn.title = '清除卡死的 ComfyUI 进程并重新启动';
         } else {
             btn.classList.add('success');
             btn.textContent = '🚀 启动 ComfyUI';
@@ -5115,7 +5367,7 @@
         setMergeDisplay($('btnTaskToggle'), enabled);
         setMergeDisplay($('mergeColorPicker'), enabled);
         syncMergeColorInputs();
-        refreshMergedComfyButton();
+        refreshComfyButtons();
         refreshMergedTaskButton();
         if (persist) {
             localStorage.setItem(MERGE_TOGGLES_KEY, enabled ? '1' : '0');
@@ -5156,7 +5408,7 @@
     try {
         var comfyStatusEl = $('comfyStatus');
         if (comfyStatusEl && window.MutationObserver) {
-            new MutationObserver(function () { refreshMergedComfyButton(); })
+            new MutationObserver(function () { refreshComfyButtons(); })
                 .observe(comfyStatusEl, { attributes: true, attributeFilter: ['data-online'] });
         }
     } catch (e) {}
