@@ -7673,6 +7673,7 @@
         var http = require('http');
         var { exec } = require('child_process');
         var spawn = require('child_process').spawn;
+        var spawnSync = require('child_process').spawnSync;
         var CIRC = 97.4; // 2πr, r=15.5
         function setRing(el, pct) {
             if (!el) return;
@@ -7741,7 +7742,12 @@
         var cpuTempTimer = null;
         var cpuTempMiss = 0;
         var cpuTempStatusShown = false;
-        var cpuTaskStartTried = false;
+        var cpuPanelActive = true;
+        var cpuLastTaskStartAt = 0;
+        var cpuTaskUpgradeTried = false;
+        var cpuHeartbeatTimer = null;
+        var CPU_HEARTBEAT_MS = 800;
+        var CPU_HEARTBEAT_STALE_MS = 4000;
 
         function cpuSensorRootDir() {
             var base = process.env.APPDATA || path.join((typeof os.homedir === 'function' ? os.homedir() : (process.env.USERPROFILE || '')), 'AppData', 'Roaming');
@@ -7778,7 +7784,7 @@
             }
             if (cpuTempEnabled) {
                 btn.textContent = '停用';
-                btn.title = '点击停用 CPU 温度监测并移除后台组件自启动';
+                btn.title = '点击停用 CPU 温度监测并移除后台组件与启动任务';
                 btn.style.setProperty('background', '#4a7dff', 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
                 btn.style.setProperty('border-color', '#4a7dff', 'important');
@@ -7872,15 +7878,58 @@
             }
             return { ok: false, temp: null, port: reachablePort, reachable: reachable };
         }
+        function cpuHeartbeatFile() { return path.join(cpuSensorRootDir(), 'panel-heartbeat.txt'); }
+        function writeCpuHeartbeatValue(v) {
+            try {
+                var dir = cpuSensorRootDir();
+                if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(cpuHeartbeatFile(), String(v), 'utf8');
+            } catch (e) {}
+        }
+        function startCpuHeartbeat() {
+            if (!cpuPanelActive) return;
+            writeCpuHeartbeatValue(Date.now());
+            if (cpuHeartbeatTimer) return;
+            cpuHeartbeatTimer = setInterval(function () {
+                if (!cpuPanelActive) return;
+                writeCpuHeartbeatValue(Date.now());
+            }, CPU_HEARTBEAT_MS);
+        }
+        function stopCpuHeartbeat(immediate) {
+            if (cpuHeartbeatTimer) { clearInterval(cpuHeartbeatTimer); cpuHeartbeatTimer = null; }
+            if (immediate) writeCpuHeartbeatValue(0);
+        }
+        function startCpuSensorTask() {
+            cpuLastTaskStartAt = Date.now();
+            startCpuHeartbeat();
+            exec('schtasks /Run /TN "' + CPU_SENSOR_TASK + '"', { timeout: 5000, windowsHide: true }, function (err) {
+                if (err) diag('cpu sensor run task err: ' + (err.message || err));
+            });
+        }
+        function startCpuSensorOnOpen() {
+            if (!cpuTempEnabled || !cpuPanelActive) return;
+            startCpuHeartbeat();
+            probeCpuTemp().then(function (r) {
+                if (!cpuTempEnabled || !cpuPanelActive) return;
+                if (r && r.ok) {
+                    cpuTempMiss = 0;
+                    applyCpuTemp(r.temp);
+                    return;
+                }
+                if (!fs.existsSync(lhmExe())) return;
+                // 插件打开时通过已注册的最高权限计划任务拉起传感器组件（无需再次 UAC）
+                startCpuSensorTask();
+            }).catch(function () {});
+        }
         function stopCpuTempPolling() {
             if (cpuTempTimer) { clearInterval(cpuTempTimer); cpuTempTimer = null; }
         }
         function startCpuTempPolling() {
             stopCpuTempPolling();
             var tick = async function () {
-                if (!cpuTempEnabled) return;
+                if (!cpuTempEnabled || !cpuPanelActive) return;
                 var r = await probeCpuTemp();
-                if (!cpuTempEnabled) return;
+                if (!cpuTempEnabled || !cpuPanelActive) return;
                 if (r.ok) {
                     cpuTempMiss = 0;
                     applyCpuTemp(r.temp);
@@ -7888,17 +7937,16 @@
                 } else {
                     clearCpuTemp();
                     cpuTempMiss++;
-                    // 已注册的用户级计划任务在后台以最高权限启动，无需再次触发 UAC
-                    if (!cpuTaskStartTried && cpuTempMiss >= 2) {
-                        cpuTaskStartTried = true;
-                        exec('schtasks /Run /TN "' + CPU_SENSOR_TASK + '"', { timeout: 5000, windowsHide: true }, function () {});
+                    // 已注册的用户级计划任务在后台以最高权限启动，无需再次触发 UAC；连续失败时隔 8 秒重试一次
+                    if (cpuTempMiss >= 2 && Date.now() - cpuLastTaskStartAt > 8000) {
+                        startCpuSensorTask();
                     }
                     if (cpuTempMiss >= 4 && !cpuTempStatusShown) {
                         cpuTempStatusShown = true;
                         setCpuTempStatus('', null);
                         log(r.reachable
                             ? '⚠ CPU 温度监测：已连接传感器组件，但未读取到 CPU 温度；请在托盘打开 LibreHardwareMonitor 检查驱动/传感器设置。'
-                            : '⚠ CPU 温度监测组件未运行；可在设置中停用后重新启用，或等待下次登录自动启动。', 'warn');
+                            : '⚠ CPU 温度监测组件未运行；可关闭并重新打开插件面板重试，或在设置中停用后重新启用。', 'warn');
                     }
                 }
             };
@@ -7907,10 +7955,10 @@
         }
         function setCpuTempEnabled(enabled, persist) {
             cpuTempEnabled = !!enabled;
-            cpuTaskStartTried = false;
             setCpuTempVisible(cpuTempEnabled);
             if (!cpuTempEnabled) {
                 stopCpuTempPolling();
+                stopCpuHeartbeat(true);
                 clearCpuTemp();
                 cpuTempMiss = 0;
                 cpuTempStatusShown = false;
@@ -7919,6 +7967,7 @@
                 cpuTempMiss = 0;
                 cpuTempStatusShown = false;
                 setCpuTempStatus('', null);
+                startCpuHeartbeat();
                 startCpuTempPolling();
             }
             if (persist) {
@@ -8011,6 +8060,52 @@
             fs.writeFileSync(file, '\ufeff' + content, 'utf8');
             return file;
         }
+        function writeCpuWrapperScript() {
+            var lines = [
+                'param(',
+                '  [string]$ExePath = ' + psQuote(lhmExe()) + ',',
+                '  [string]$HeartbeatFile = ' + psQuote(cpuHeartbeatFile()) + ',',
+                '  [int]$StaleMs = ' + CPU_HEARTBEAT_STALE_MS,
+                ')',
+                '$ErrorActionPreference = "SilentlyContinue"',
+                'function Test-HeartbeatFresh {',
+                '  try {',
+                '    $raw = [System.IO.File]::ReadAllText($HeartbeatFile)',
+                '    [long]$stamp = 0',
+                '    if (-not [long]::TryParse($raw.Trim(), [ref]$stamp)) { return $false }',
+                '    if ($stamp -le 0) { return $false }',
+                '    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()',
+                '    return (($now - $stamp) -le $StaleMs)',
+                '  } catch { return $false }',
+                '}',
+                '$dir = Split-Path -Parent $ExePath',
+                'if (-not (Test-Path -LiteralPath $ExePath)) { exit 1 }',
+                '$waitUntil = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 15000',
+                'while (-not (Test-HeartbeatFresh) -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $waitUntil) { Start-Sleep -Milliseconds 250 }',
+                'if (-not (Test-HeartbeatFresh)) { exit 1 }',
+                '$proc = Start-Process -FilePath $ExePath -WorkingDirectory $dir -PassThru',
+                'if (-not $proc) { exit 1 }',
+                'try {',
+                '  while (-not $proc.HasExited) {',
+                '    if (-not (Test-HeartbeatFresh)) {',
+                '      Start-Sleep -Milliseconds 400',
+                '      if (-not (Test-HeartbeatFresh)) { break }',
+                '    }',
+                '    Start-Sleep -Milliseconds 300',
+                '  }',
+                '} finally {',
+                '  if ($proc -and -not $proc.HasExited) {',
+                '    try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}',
+                '  }',
+                '  try {',
+                '    Get-CimInstance Win32_Process -Filter "Name=\'LibreHardwareMonitor.exe\'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $ExePath) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+                '  } catch {}',
+                '  Start-Sleep -Milliseconds 200',
+                '}',
+                'exit 0'
+            ];
+            return writeCpuScript('run-cpu-sensor.ps1', lines.join('\r\n'));
+        }
         function runElevatedCpuScript(scriptPath) {
             return new Promise(function (resolve, reject) {
                 var argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + scriptPath.replace(/"/g, '\\"') + '"';
@@ -8029,33 +8124,73 @@
         async function launchCpuSensorElevated() {
             var dir = lhmDir();
             var exe = lhmExe();
+            var wrapper = writeCpuWrapperScript();
+            startCpuHeartbeat();
+            // 计划任务改为运行看门狗脚本：脚本拉起 LHM，并在插件心跳失效（面板关闭/隐藏）时自行结束 LHM
             var script = [
                 "$ErrorActionPreference = 'Stop'",
                 '$exe = ' + psQuote(exe),
                 '$wd = ' + psQuote(dir),
                 '$taskName = ' + psQuote(CPU_SENSOR_TASK),
+                '$wrapper = ' + psQuote(wrapper),
                 '$origUser = ' + psQuote(currentWindowsUser()),
                 '$taskError = ""',
                 '$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name',
                 'if ($me -ieq $origUser) {',
                 '  try {',
-                '    $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $wd',
-                '    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $origUser',
-                '    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)',
-                '    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User $origUser -RunLevel Highest -Force | Out-Null',
+                '    try { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue } catch {}',
+                '    try { Get-CimInstance Win32_Process -Filter "Name=\'LibreHardwareMonitor.exe\'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch {}',
+                '    Start-Sleep -Milliseconds 200',
+                '    $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$wrapper`""',
+                '    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg -WorkingDirectory $wd',
+                '    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew',
+                '    Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -User $origUser -RunLevel Highest -Force | Out-Null',
                 '    Start-ScheduledTask -TaskName $taskName',
                 '  } catch { $taskError = $_.Exception.Message }',
                 '} else {',
-                '  $taskError = "当前使用其他管理员账户授权，未创建随系统启动项"',
+                '  $taskError = "当前使用其他管理员账户授权，未创建后台启动任务"',
                 '}',
                 'if ($taskError) {',
-                '  try { Start-Process -FilePath $exe -WorkingDirectory $wd } catch {}',
+                '  try { Start-Process -FilePath "powershell.exe" -ArgumentList ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$wrapper`"") -WorkingDirectory $wd -WindowStyle Hidden } catch {}',
                 '}',
                 'if ($taskError) { [Console]::Error.WriteLine($taskError); exit 2 }',
                 'exit 0'
             ].join('\r\n');
             var scriptPath = writeCpuScript('enable-cpu-sensor.ps1', script);
             return await runElevatedCpuScript(scriptPath);
+        }
+        function cpuTaskUsesWatchdog(cb) {
+            exec('schtasks /Query /TN "' + CPU_SENSOR_TASK + '" /XML', { timeout: 5000, windowsHide: true }, function (err, stdout) {
+                if (err) { cb(false); return; }
+                cb(String(stdout || '').indexOf('run-cpu-sensor.ps1') !== -1);
+            });
+        }
+        function maybeUpgradeCpuSensorTask() {
+            if (!cpuTempEnabled || !cpuPanelActive || cpuTaskUpgradeTried) return;
+            if (!fs.existsSync(lhmExe())) return;
+            cpuTaskUsesWatchdog(function (ok) {
+                if (ok || !cpuTempEnabled || !cpuPanelActive) return;
+                cpuTaskUpgradeTried = true;
+                diag('cpu sensor task upgrade requested');
+                startCpuHeartbeat();
+                setCpuTempStatus('正在升级 CPU 温度监测后台监控，请允许管理员授权…', '#888');
+                launchCpuSensorElevated().then(function (res) {
+                    if (res && res.ok) {
+                        setCpuTempStatus('', null);
+                        diag('cpu sensor task upgraded');
+                        log('✓ CPU 温度监测已切换为随面板自动启停', 'ok');
+                    } else {
+                        var em = (res && res.error) ? res.error : '后台任务注册失败';
+                        setCpuTempStatus('CPU 温度监测后台任务升级失败：' + em, '#f48771');
+                        diag('cpu sensor task upgrade failed: ' + em);
+                    }
+                }).catch(function (e) {
+                    var msg = (e && e.message) ? e.message : String(e);
+                    if (/canceled|取消|拒绝|denied/i.test(msg)) msg = '未获得管理员授权，后台监控未升级';
+                    setCpuTempStatus(msg, '#f48771');
+                    diag('cpu sensor task upgrade error: ' + msg);
+                });
+            });
         }
         async function disableCpuSensorComponent() {
             var exe = lhmExe();
@@ -8064,6 +8199,9 @@
                 '$taskName = ' + psQuote(CPU_SENSOR_TASK),
                 '$exe = ' + psQuote(exe),
                 'try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}',
+                'try {',
+                '  Get-CimInstance Win32_Process -Filter "Name=\'powershell.exe\'" | Where-Object { $_.CommandLine -and ($_.CommandLine -like "*run-cpu-sensor.ps1*") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+                '} catch {}',
                 'try {',
                 '  Get-CimInstance Win32_Process -Filter "Name=\'LibreHardwareMonitor.exe\'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
                 '} catch {}',
@@ -8086,6 +8224,7 @@
             updateCpuTempButton();
             try {
                 if (cpuTempEnabled) {
+                    stopCpuHeartbeat(true);
                     var cleaned = await disableCpuSensorComponent();
                     setCpuTempEnabled(false, true);
                     log(cleaned ? '→ 已停用 CPU 温度监测' : '⚠ 已停用 CPU 温度监测界面，后台组件或自启动项未能清理，请重试并允许管理员授权', cleaned ? 'info' : 'warn');
@@ -8117,7 +8256,7 @@
                         setCpuTempEnabled(true, true);
                         applyCpuTemp(pr.temp);
                         var warnStartup = launchRes && launchRes.ok === false;
-                        log('✓ 已启用 CPU 温度监测' + (warnStartup ? '（自启动项创建失败）' : ''), warnStartup ? 'warn' : 'ok');
+                        log('✓ 已启用 CPU 温度监测' + (warnStartup ? '（后台启动任务创建失败）' : ''), warnStartup ? 'warn' : 'ok');
                         return;
                     }
                 }
@@ -8133,10 +8272,53 @@
                 setCpuTempStatus(msg, '#f48771');
                 log('✗ CPU 温度监测启用失败：' + msg, 'err');
             } finally {
+                if (!cpuTempEnabled) stopCpuHeartbeat(true);
                 cpuTempBusy = false;
                 updateCpuTempButton();
             }
         };
+
+        function activateCpuSensorForPanel() {
+            if (cpuPanelActive) {
+                if (cpuTempEnabled && !cpuTempTimer) startCpuTempPolling();
+                return;
+            }
+            cpuPanelActive = true;
+            if (!cpuTempEnabled) return;
+            cpuTempMiss = 0;
+            cpuTempStatusShown = false;
+            setCpuTempStatus('', null);
+            startCpuHeartbeat();
+            startCpuTempPolling();
+            maybeUpgradeCpuSensorTask();
+            startCpuSensorOnOpen();
+        }
+        function deactivateCpuSensorForPanel() {
+            if (!cpuPanelActive && !cpuTempTimer && !cpuHeartbeatTimer) return;
+            cpuPanelActive = false;
+            stopCpuTempPolling();
+            // 写 0 让看门狗脚本立即结束 LHM；即使页面被 CEP 直接销毁、JS 事件未触发，心跳过期后看门狗也会结束它
+            stopCpuHeartbeat(true);
+            diag('cpu sensor panel hidden');
+        }
+        function parsePanelVisibility(ev) {
+            var d = ev && ev.data;
+            if (typeof d === 'string') {
+                try { d = JSON.parse(d); } catch (e) {
+                    var m = /visibility\D+(\d)/i.exec(d);
+                    if (m) return parseInt(m[1], 10);
+                    if (/^[01]$/.test(d.trim())) return parseInt(d.trim(), 10);
+                    return null;
+                }
+            }
+            if (typeof d === 'number' || typeof d === 'boolean') return d;
+            if (typeof d === 'string' && /^[01]$/.test(d.trim())) return parseInt(d.trim(), 10);
+            if (d && typeof d === 'object') {
+                if (d.visibility !== undefined) return d.visibility;
+                if (d.visible !== undefined) return d.visible;
+            }
+            return null;
+        }
 
         (function initCpuTemp() {
             updateCpuTempButton();
@@ -8147,12 +8329,34 @@
                 setCpuTempVisible(true);
                 setCpuTempStatus('', null);
                 updateCpuTempButton();
+                startCpuHeartbeat();
                 startCpuTempPolling();
+                maybeUpgradeCpuSensorTask();
+                startCpuSensorOnOpen();
             } else {
                 setCpuTempVisible(false);
                 updateCpuTempButton();
             }
         })();
+
+        // CEP 关闭/隐藏面板时不会稳定触发 beforeunload，监听 WindowVisibilityChanged 和页面可见性
+        try {
+            if (window.__adobe_cep__ && window.__adobe_cep__.addEventListener) {
+                window.__adobe_cep__.addEventListener('com.adobe.csxs.events.WindowVisibilityChanged', function (ev) {
+                    var vis = parsePanelVisibility(ev);
+                    var hidden = vis === 0 || vis === '0' || vis === false;
+                    if (hidden) deactivateCpuSensorForPanel();
+                    else activateCpuSensorForPanel();
+                });
+            }
+        } catch (e) {}
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) deactivateCpuSensorForPanel();
+            else activateCpuSensorForPanel();
+        });
+        window.addEventListener('beforeunload', deactivateCpuSensorForPanel);
+        window.addEventListener('pagehide', deactivateCpuSensorForPanel);
+        window.addEventListener('unload', deactivateCpuSensorForPanel);
 
         setInterval(function () {
             var cpu = cpuUsage();
