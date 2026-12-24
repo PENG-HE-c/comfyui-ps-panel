@@ -19,6 +19,7 @@ function psDispatch(cmd, a, b, c, d, e, f, g) {
         if (cmd === 'pick_batch_folder') return psPickBatchFolder();
         if (cmd === 'pick_video') return psPickVideo();
         if (cmd === 'pick_avatar') return psPickAvatar();
+        if (cmd === 'pick_theme_bg') return psPickThemeBg();
         if (cmd === 'new_layer') return psNewLayer(a);
         if (cmd === 'get_layers') return psGetLayers();
         if (cmd === 'capture_layer') return psCaptureLayer(a, b);
@@ -149,6 +150,13 @@ function psPickVideo() {
 // 让用户选择头像文件（图片+视频）
 function psPickAvatar() {
     var f = File.openDialog('选择头像（支持图片和视频）', 'Avatar Files:*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg;*.mp4;*.webm;*.mov;*.avi;*.mkv');
+    if (f) return 'OK::' + f.fsName.replace(/\\/g, '/');
+    return 'ERROR::已取消';
+}
+
+// 让用户选择面板图像背景（支持 GIF 动图）
+function psPickThemeBg() {
+    var f = File.openDialog('选择面板背景图（支持 GIF 动图）', 'Image Files:*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg');
     if (f) return 'OK::' + f.fsName.replace(/\\/g, '/');
     return 'ERROR::已取消';
 }

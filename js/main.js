@@ -5396,6 +5396,8 @@
                 }
             } catch (e) { log('选择头像失败: ' + (e && e.message ? e.message : e), 'err'); }
         };
+        // 供主题图像背景等复用 profile.json 与数据目录
+        window.__profileStore = { dir: profDir, read: readProfile, write: writeProfile };
     })();
 
     // 标签页切换
@@ -6208,6 +6210,7 @@
                         var svg = el.querySelector('svg');
                         if (svg) svg.setAttribute('fill', currentThemeColors.textDim);
                     });
+                    refreshThemeBgStyle();
                     return;
                 } catch (e) {}
             }
@@ -6369,6 +6372,7 @@
             var svg = el.querySelector('svg');
             if (svg) svg.setAttribute('fill', currentThemeColors.textDim);
         });
+        refreshThemeBgStyle();
     }
 
     // 从 localStorage 恢复主题
@@ -6523,6 +6527,7 @@
             var svg = el.querySelector('svg');
             if (svg) svg.setAttribute('fill', currentThemeColors.textDim);
         });
+        refreshThemeBgStyle();
     }
 
     // 加载保存的自定义颜色
@@ -6544,6 +6549,163 @@
     $('customBorder').oninput = applyCustomTheme;
     $('customText').oninput = applyCustomTheme;
     $('customTextDim').oninput = applyCustomTheme;
+
+    // ---------- 主题图像背景（作用于面板颜色区域，支持 GIF 动图） ----------
+    var themeBgDataUrl = '';
+    var THEME_BG_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'];
+    function themeBgMimeOf(ext) {
+        ext = String(ext || '').toLowerCase();
+        if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+        if (ext === 'gif') return 'image/gif';
+        if (ext === 'webp') return 'image/webp';
+        if (ext === 'bmp') return 'image/bmp';
+        if (ext === 'svg') return 'image/svg+xml';
+        return 'image/png';
+    }
+    function themeHexToRgb(hex) {
+        var h = String(hex || '').trim().replace('#', '');
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        var n = parseInt(h, 16);
+        if (h.length !== 6 || isNaN(n)) return { r: 40, g: 40, b: 51 };
+        return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+    function refreshThemeBgStyle() {
+        var old = document.getElementById('theme-bg-style');
+        if (!themeBgDataUrl) {
+            if (old) old.remove();
+            document.body.classList.remove('theme-bg-on');
+            return;
+        }
+        document.body.classList.add('theme-bg-on');
+        var rgb = themeHexToRgb(currentThemeColors && currentThemeColors.panel);
+        var tint = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.45)';
+        var css = ''
+            + 'body.theme-bg-on .topbar,\n'
+            + 'body.theme-bg-on .monitor-bar,\n'
+            + 'body.theme-bg-on .config-card,\n'
+            + 'body.theme-bg-on .footer {\n'
+            + '  background-image: linear-gradient(' + tint + ', ' + tint + '), url("' + themeBgDataUrl + '") !important;\n'
+            + '  background-size: cover !important;\n'
+            + '  background-position: center center !important;\n'
+            + '  background-repeat: no-repeat !important;\n'
+            + '}\n'
+            + 'body.theme-bg-on .footer .status {\n'
+            + '  background: transparent !important;\n'
+            + '  border-color: transparent !important;\n'
+            + '}\n';
+        var style = old || document.createElement('style');
+        style.id = 'theme-bg-style';
+        style.textContent = css;
+        if (!old) document.head.appendChild(style);
+    }
+    function setThemeBgUi(label) {
+        var prev = $('themeBgPreview'), nameEl = $('themeBgName');
+        if (!prev || !nameEl) return;
+        if (themeBgDataUrl) {
+            prev.src = themeBgDataUrl;
+            prev.style.display = 'block';
+            nameEl.textContent = label || '已设置';
+            nameEl.title = label || '已设置';
+        } else {
+            prev.removeAttribute('src');
+            prev.style.display = 'none';
+            nameEl.textContent = '未设置';
+            nameEl.title = '';
+        }
+    }
+    function applyThemeBgDataUrl(dataUrl, label) {
+        themeBgDataUrl = dataUrl || '';
+        setThemeBgUi(label);
+        refreshThemeBgStyle();
+    }
+    // 选择面板图像背景
+    $('btnPickThemeBg').onclick = async function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        try {
+            var file = '';
+            try { file = await psCmd('pick_theme_bg'); } catch (err0) {
+                if (String(err0).indexOf('已取消') >= 0) return;
+                file = '';
+            }
+            // 旧版 host/script.jsx 尚未加载 pick_theme_bg 时返回 'undefined'，回退用头像选择框（同样支持 GIF）
+            if (!file || file === 'undefined' || file === 'null') {
+                file = '';
+                try { file = await psCmd('pick_avatar'); } catch (err1) {
+                    if (String(err1).indexOf('已取消') >= 0) return;
+                    throw err1;
+                }
+            }
+            if (!file || file === 'undefined' || file === 'null') return;
+            file = String(file);
+            var ext = (file.split('.').pop() || 'png').toLowerCase();
+            if (THEME_BG_EXTS.indexOf(ext) < 0) {
+                log('✗ 不支持的背景图格式：' + ext + '（支持 PNG / JPG / WebP / GIF / BMP / SVG）', 'err');
+                return;
+            }
+            var b64 = window.PS.fsReadB64(file);
+            if (!b64) { log('✗ 读取背景图失败：' + file, 'err'); return; }
+            var mime = themeBgMimeOf(ext);
+            var dataUrl = 'data:' + mime + ';base64,' + b64;
+            var fname = file.split(/[\\/]/).pop() || ('背景图.' + ext);
+            var saved = false;
+            var store = window.__profileStore;
+            var d = store ? store.dir() : '';
+            if (d && window.PS.fsWriteB64(d + '/theme-bg.' + ext, b64)) {
+                THEME_BG_EXTS.forEach(function (x) {
+                    if (x !== ext) window.PS.fsRemove(d + '/theme-bg.' + x);
+                });
+                store.write({ themeBgFile: 'theme-bg.' + ext, themeBgMime: mime, themeBgName: fname });
+                saved = true;
+            }
+            if (saved) {
+                try { localStorage.removeItem('comfyui-theme-bg-data'); } catch (e0) {}
+            } else {
+                try { localStorage.setItem('comfyui-theme-bg-data', dataUrl); } catch (e1) {}
+                log('⚠ 背景图无法写入磁盘，暂存当前会话（大图/GIF 重启后可能丢失）', 'warn');
+            }
+            applyThemeBgDataUrl(dataUrl, fname);
+            log('→ 图像背景已更新（' + (ext === 'gif' ? 'GIF 动图' : ext.toUpperCase()) + '）：' + fname, 'info');
+        } catch (e) {
+            if (String(e).indexOf('已取消') >= 0) return;
+            log('选择背景图失败: ' + (e && e.message ? e.message : e), 'err');
+        }
+    };
+    // 清除面板图像背景
+    $('btnClearThemeBg').onclick = function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (!themeBgDataUrl) return;
+        try {
+            var store = window.__profileStore;
+            var d = store ? store.dir() : '';
+            if (d) THEME_BG_EXTS.forEach(function (x) { window.PS.fsRemove(d + '/theme-bg.' + x); });
+            if (store) store.write({ themeBgFile: '', themeBgMime: '', themeBgName: '' });
+        } catch (err) {}
+        try { localStorage.removeItem('comfyui-theme-bg-data'); } catch (err2) {}
+        applyThemeBgDataUrl('', '');
+        log('→ 已清除图像背景', 'info');
+    };
+    // 启动时恢复面板图像背景（磁盘文件优先，其次 localStorage 兜底）
+    (function initThemeBg() {
+        try {
+            var store = window.__profileStore;
+            if (store) {
+                var prof = store.read();
+                if (prof && prof.themeBgFile) {
+                    var b64 = window.PS.fsReadB64(store.dir() + '/' + prof.themeBgFile);
+                    if (b64) {
+                        var ext = String(prof.themeBgFile).split('.').pop().toLowerCase();
+                        var mime = prof.themeBgMime || themeBgMimeOf(ext);
+                        applyThemeBgDataUrl('data:' + mime + ';base64,' + b64, prof.themeBgName || prof.themeBgFile);
+                        return;
+                    }
+                }
+            }
+        } catch (e) {}
+        try {
+            var fb = localStorage.getItem('comfyui-theme-bg-data');
+            if (fb && /^data:image\//i.test(fb)) applyThemeBgDataUrl(fb, '背景图');
+        } catch (e2) {}
+    })();
 
     // ---------- 字体选择功能 ----------
     // 只按需读取字体文件的表头与 name 表，解析出真正的 font-family 名称（而不是文件名）
