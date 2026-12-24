@@ -3543,6 +3543,10 @@
             setStatus('本地ComfyUI已连接 · ' + String(base).replace(/^https?:\/\//, ''), '#27ae60', '1');
             if (comfyStarting) comfyStarting = false;
             refreshComfyButtons();
+            // 若上次面板关闭时任务仍在运行，等 ComfyUI 上线后恢复任务运行态
+            if (!taskBusy && !state.promptId && !restoredTaskWatcher && loadActiveTask()) {
+                restoreActiveTask();
+            }
         };
         var markBad = function () {
             diag('status#' + my + ' offline');
@@ -4382,9 +4386,10 @@
                 state.lastPreview = null;
                 var totalNodes = Object.keys(workflow).length;
                 var doneNodes = 0;
+                var clientId = 'ps-panel-' + stamp;
                 window.__stopTrack = function () {};
                 try {
-                    var trackObj = await window.ComfyUI.trackProgress(server, 'ps-panel-' + stamp, function (msg) {
+                    var trackObj = await window.ComfyUI.trackProgress(server, clientId, function (msg) {
                         // 处理二进制帧（采样器实时预览图像）
                         if (msg.type === 'preview_image' && msg.data && msg.data.blob) {
                             var activeTabPI = activeTabName();
@@ -4487,8 +4492,26 @@
                 } catch (e) {}
 
                 log('→ 提交工作流「' + state.wfName.replace(/\.json$/i, '') + '」（替换图片节点 ' + (source !== 'none' ? primaryOverrideNodes.join(',') : '无（文生图）') + '）…', 'info');
-                var promptId = await window.ComfyUI.queuePrompt(server, workflow, 'ps-panel-' + stamp, { workflow: state.graph, prompt: workflow });
+                var promptId = await window.ComfyUI.queuePrompt(server, workflow, clientId, { workflow: state.graph, prompt: workflow });
                 state.promptId = promptId;
+                saveActiveTask({
+                    promptId: promptId,
+                    clientId: clientId,
+                    server: server,
+                    startedAt: stamp,
+                    submitAt: Date.now(),
+                    tab: activeTab,
+                    wfName: state.wfName || '',
+                    totalNodes: totalNodes,
+                    stamp: stamp,
+                    importMode: importMode,
+                    source: source,
+                    captureOffset: state.captureOffset || { x: null, y: null, w: null, h: null },
+                    saveNodes: (ctx && ctx.saveNodes) || [],
+                    batchMode: !!batchMode,
+                    batchOutPath: (batchInput && batchInput.outPath) || '',
+                    wfDir: state.wfDir || ''
+                });
                 log('✓ 已提交，任务号 ' + promptId, 'ok');
                 setProgress(10); setStatus('排队/执行中…');
 
@@ -4636,6 +4659,7 @@
                 }
             } finally {
                 if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
+                clearActiveTask();
                 state.promptId = null;
                 setProgress(0);
                 if (lastRunError) setStatus('失败：' + lastRunError);
@@ -4710,6 +4734,378 @@
         $('btnCancel').disabled = true;
         refreshMergedTaskButton();
     };
+
+    // ---------- 面板关闭/重启后恢复正在运行的 ComfyUI 任务 ----------
+    var ACTIVE_TASK_KEY = 'comfyui-active-task-v1';
+    var restoredTaskWatcher = null;
+
+    function saveActiveTask(meta) {
+        try {
+            localStorage.setItem(ACTIVE_TASK_KEY, JSON.stringify(meta));
+            if (window.__prefsFlush) window.__prefsFlush([ACTIVE_TASK_KEY]);
+        } catch (e) {}
+    }
+    function loadActiveTask() {
+        try {
+            var raw = localStorage.getItem(ACTIVE_TASK_KEY);
+            if (!raw) return null;
+            var m = JSON.parse(raw);
+            return (m && m.promptId) ? m : null;
+        } catch (e) { return null; }
+    }
+    function clearActiveTask() {
+        try { localStorage.removeItem(ACTIVE_TASK_KEY); } catch (e) {}
+    }
+    function normalizeServerBase(server) {
+        return String(server || '').replace(/\/+$/, '');
+    }
+    function fetchComfyQueue(server) {
+        return fetch(normalizeServerBase(server) + '/queue')
+            .then(function (r) { return r.ok ? r.json() : Promise.reject('HTTP ' + r.status); });
+    }
+    function queueStateOfPrompt(queue, promptId) {
+        var lists = [queue && queue.queue_running, queue && queue.queue_pending];
+        for (var i = 0; i < lists.length; i++) {
+            var list = lists[i] || [];
+            for (var j = 0; j < list.length; j++) {
+                var item = list[j];
+                if (!item) continue;
+                if (Array.isArray(item) && item[1] === promptId) return i === 0 ? 'running' : 'pending';
+                if (!Array.isArray(item) && (item.prompt_id === promptId || item.promptId === promptId)) return i === 0 ? 'running' : 'pending';
+            }
+        }
+        return '';
+    }
+    function fetchComfyHistoryEntry(server, promptId) {
+        return fetch(normalizeServerBase(server) + '/history/' + encodeURIComponent(promptId))
+            .then(function (r) { return r.ok ? r.json() : {}; })
+            .then(function (h) { return (h && h[promptId]) || null; });
+    }
+    function historyOutcome(entry) {
+        var st = (entry && entry.status) || {};
+        if (st.completed || st.status_str === 'success') return 'success';
+        if (st.status_str === 'error' || st.completed === false) return 'error';
+        return 'pending';
+    }
+    function stopRestoredTaskWatcher() {
+        var w = restoredTaskWatcher;
+        restoredTaskWatcher = null;
+        if (!w) return;
+        w.finished = true;
+        if (w.timer) { clearInterval(w.timer); w.timer = null; }
+        if (w.stopTrack) { try { w.stopTrack(); } catch (e) {} w.stopTrack = null; }
+    }
+
+    // 恢复任务完成后的结果处理：从 /history 取结果并写回 Photoshop（与 runCore 的收尾流程一致）
+    async function applyRestoredTaskResult(meta, entry) {
+        var server = normalizeServerBase(meta.server || getServer());
+        var results = await window.ComfyUI.collectResults(server, entry, meta.saveNodes || []);
+        if (!results.length && meta.wfDir) {
+            log('→ /history 未取到输出，改从 ComfyUI output 目录读取本任务图片…', 'info');
+            var outDir = String(meta.wfDir).replace(/[\\/]+$/, '') + '/../../../output';
+            var files = window.PS.fsListImagesSince(outDir, (meta.startedAt || Date.now()) - 5000);
+            (files || []).slice(0, 2).forEach(function (fp) {
+                var b64 = window.PS.fsReadB64(fp);
+                if (b64) results.push({ nodeId: 'fs', base64: b64, filename: fp.split(/[\\/]/).pop() });
+            });
+        }
+        if (meta.batchMode && meta.batchOutPath) {
+            var br = results[0];
+            if (!br || !br.base64) throw new Error('未取到批量结果图像');
+            if (!window.PS.fsWriteB64(meta.batchOutPath, br.base64)) throw new Error('写入结果失败：' + meta.batchOutPath);
+            log('✓ 已保存：' + meta.batchOutPath, 'ok');
+            return true;
+        }
+        if (!results.length) throw new Error('未取到结果图像');
+        var tempPath = await psCmd('temp');
+        if (!tempPath) throw new Error('取不到 PS 临时目录');
+        var stamp = meta.stamp || Date.now();
+        var importMode = meta.importMode || 'new_layer';
+        var off = meta.captureOffset || { x: null, y: null, w: null, h: null };
+        for (var i = 0; i < results.length; i++) {
+            var r = results[i];
+            var isVideo = r.type === 'video' || /\.(webm|mp4|mov|avi|mkv|webp|gif)$/i.test(r.filename || '');
+            var ext = isVideo ? (r.filename.split('.').pop() || 'webm') : 'png';
+            var outFile = tempPath + '/ps_out_' + stamp + '_' + i + '.' + ext;
+            if (!window.PS.fsWriteB64(outFile, r.base64)) throw new Error('写入结果文件失败');
+            if (meta.tab === 'livepaint' && !isVideo) {
+                var canvas = $('livepaintCanvas');
+                if (canvas) canvas.innerHTML = '<img src="data:image/png;base64,' + r.base64 + '" style="width:100%;height:100%;object-fit:contain;" />';
+                log('✓ 图像已显示在实时绘画窗口', 'ok');
+                break;
+            }
+            var docName = 'comfyui_' + (i + 1);
+            var useMode = isVideo ? 'place_smart_object' : importMode;
+            if (isVideo) {
+                log('→ 写回 Photoshop（智能对象）：' + docName + '（' + r.filename + '）', 'info');
+            } else {
+                log('→ 写回 Photoshop：' + docName + '（' + importMode + '）', 'info');
+            }
+            var px = (importMode === 'paste_in_place' && off.x !== null) ? off.x : undefined;
+            var py = (importMode === 'paste_in_place' && off.y !== null) ? off.y : undefined;
+            var tw = (importMode === 'new_layer' || importMode === 'paste_in_place') ? off.w : undefined;
+            var th = (importMode === 'new_layer' || importMode === 'paste_in_place') ? off.h : undefined;
+            await psCmd('import', outFile, useMode, docName, px, py, tw, th);
+        }
+        return true;
+    }
+
+    async function finishRestoredTask(meta, outcome, entry) {
+        stopRestoredTaskWatcher();
+        if (outcome === 'cancelled') {
+            clearActiveTask();
+            state.promptId = null;
+            state.cancelling = false;
+            setProgress(0);
+            setStatus('已取消');
+            log('→ 任务已取消', 'info');
+            setBusy(false);
+            return;
+        }
+        if (outcome === 'error') {
+            clearActiveTask();
+            state.promptId = null;
+            setProgress(0);
+            setStatus('失败：ComfyUI 执行出错');
+            log('✗ 上次任务在 ComfyUI 中执行失败', 'err');
+            setBusy(false);
+            return;
+        }
+        if (outcome === 'lost') {
+            clearActiveTask();
+            state.promptId = null;
+            setProgress(0);
+            setStatus('空闲');
+            log('→ 上次任务已不在 ComfyUI 队列中（可能服务已重启）', 'warn');
+            setBusy(false);
+            return;
+        }
+        // success：恢复结果并写回 PS
+        setProgress(96);
+        setStatus('恢复任务结果…');
+        log('✓ 生成完成（已恢复上次任务）', 'ok');
+        try {
+            await applyRestoredTaskResult(meta, entry);
+            clearActiveTask();
+            state.promptId = null;
+            setProgress(100);
+            setStatus('完成');
+            log('✓ 全部完成！结果已回到 Photoshop', 'ok');
+        } catch (e) {
+            clearActiveTask();
+            state.promptId = null;
+            setProgress(0);
+            var msg = (e && e.message) ? e.message : (typeof e === 'string' ? e : String(e));
+            setStatus('失败：' + msg);
+            log('✗ 恢复任务结果失败：' + msg, 'err');
+        } finally {
+            setProgress(0);
+            setBusy(false);
+        }
+    }
+
+    async function pollRestoredTask(w, server) {
+        if (!w || w.finished || w.polling || restoredTaskWatcher !== w) return;
+        w.polling = true;
+        try {
+            if (state.promptId !== w.promptId) {
+                stopRestoredTaskWatcher();
+                return;
+            }
+            var qOk = false, qState = '', hOk = false, entry = null;
+            try {
+                var q = await fetchComfyQueue(server);
+                qOk = true;
+                qState = queueStateOfPrompt(q, w.promptId);
+            } catch (e) {}
+            try {
+                entry = await fetchComfyHistoryEntry(server, w.promptId);
+                hOk = true;
+            } catch (e) {}
+            if (w.finished || restoredTaskWatcher !== w) return;
+
+            if (state.cancelling) {
+                if (!qState || entry) {
+                    w.finished = true;
+                    await finishRestoredTask(w.meta, 'cancelled', entry);
+                }
+                return;
+            }
+            if (entry) {
+                var outcome = historyOutcome(entry);
+                w.finished = true;
+                await finishRestoredTask(w.meta, outcome === 'success' ? 'success' : 'error', entry);
+                return;
+            }
+            if (qOk && !qState && hOk) {
+                w.missCount++;
+                if (w.missCount >= 3) {
+                    w.finished = true;
+                    await finishRestoredTask(w.meta, 'lost', null);
+                    return;
+                }
+            } else {
+                w.missCount = 0;
+            }
+            if (!w.lastEventAt || Date.now() - w.lastEventAt > 2500) {
+                var elapsed = Math.max(0, (Date.now() - (w.meta.startedAt || Date.now())) / 1000);
+                var pct = Math.min(90, 10 + (elapsed / 60) * 80);
+                if (pct > w.progress) { w.progress = pct; setProgress(pct); }
+                setStatus((qState === 'pending' ? '排队中… 已等待 ' : '生成中… 已等待 ') + Math.round(elapsed) + 's');
+            }
+        } finally {
+            w.polling = false;
+        }
+    }
+
+    function startRestoredTaskWatcher(meta, server, queueState) {
+        stopRestoredTaskWatcher();
+        var promptId = meta.promptId;
+        state.promptId = promptId;
+        state.cancelling = false;
+        setBusy(true);
+        if (meta.startedAt) runStart = meta.startedAt;
+        var elapsed = Math.max(0, (Date.now() - (meta.startedAt || Date.now())) / 1000);
+        var initialPct = Math.min(90, 10 + (elapsed / 60) * 80);
+        setProgress(initialPct);
+        setStatus(queueState === 'pending' ? '已恢复任务状态：排队中…' : '已恢复运行状态：生成中…');
+        log('✓ 已恢复上次任务状态（任务号 ' + String(promptId).slice(0, 8) + '，' +
+            (queueState === 'pending' ? '队列等待中' : '正在执行') + '）', 'ok');
+
+        var w = {
+            promptId: promptId, meta: meta, server: server, timer: null, stopTrack: null,
+            finished: false, polling: false, progress: initialPct, lastEventAt: 0, missCount: 0
+        };
+        restoredTaskWatcher = w;
+
+        // 必须复用原任务的 clientId：ComfyUI 只把 executing/progress/progress_state 等事件发给提交任务时的 client_id
+        var restoreClientId = meta.clientId || ('ps-panel-' + (meta.stamp || Date.now()));
+        var totalNodesForProgress = Number(meta.totalNodes) || 0;
+        window.ComfyUI.trackProgress(server, restoreClientId, function (msg) {
+            if (!msg || !msg.type || w.finished || restoredTaskWatcher !== w) return;
+            if (msg.type === 'preview_image') return;
+            var d = msg.data || {};
+            if (d.prompt_id && d.prompt_id !== promptId) return;
+            w.lastEventAt = Date.now();
+            if (msg.type === 'progress_state' && d.nodes) {
+                // progress_state 包含当前任务已开始节点的状态，可还原节点级实时进度
+                var finished = 0;
+                var running = null;
+                Object.keys(d.nodes).forEach(function (nid) {
+                    var ns = d.nodes[nid] || {};
+                    if (ns.state === 'finished') finished++;
+                    else if (ns.state === 'running') running = ns;
+                });
+                var totalN = totalNodesForProgress || Object.keys(d.nodes).length || 1;
+                var units = finished;
+                if (running) {
+                    var rv = Number(running.value) || 0;
+                    var rm = Number(running.max) || 1;
+                    units += rm > 0 ? Math.max(0, Math.min(1, rv / rm)) : 0;
+                }
+                var pct = Math.min(92, Math.max(10, (units / totalN) * 85));
+                if (pct > w.progress) { w.progress = pct; setProgress(pct); }
+                if (running) {
+                    var rv2 = Number(running.value) || 0;
+                    var rm2 = Number(running.max) || 1;
+                    if (rm2 > 1) {
+                        setStatus('采样中 ' + Math.round(rv2) + ' / ' + Math.round(rm2));
+                    } else {
+                        var rnid = String(running.node_id || running.real_node_id || '');
+                        var rinfo = (state.ctx && state.ctx.api && state.ctx.api[rnid]) || null;
+                        setStatus('执行中：' + (rinfo ? rinfo.class_type : rnid));
+                    }
+                }
+            } else if (msg.type === 'progress' && d.max) {
+                var pct2 = Math.min(92, 12 + (d.value / d.max) * 80);
+                if (pct2 > w.progress) { w.progress = pct2; setProgress(pct2); }
+                setStatus('采样中 ' + d.value + ' / ' + d.max);
+            } else if (msg.type === 'executing') {
+                if (d.node === 0) {
+                    setProgress(95);
+                    setStatus('收尾…');
+                } else if (d.node) {
+                    if (w.progress < 15) { w.progress = 15; setProgress(15); }
+                    var nodeId = String(d.node);
+                    var info = (state.ctx && state.ctx.api && state.ctx.api[nodeId]) || null;
+                    setStatus('执行中：' + (info ? info.class_type : nodeId));
+                }
+            } else if (msg.type === 'execution_success') {
+                w.progress = 98;
+                setProgress(98);
+                setStatus('完成中…');
+            } else if (msg.type === 'execution_error') {
+                setStatus('失败：ComfyUI 执行出错');
+            }
+        }).then(function (trackObj) {
+            if (!trackObj) return;
+            if (!restoredTaskWatcher || restoredTaskWatcher !== w || w.finished) {
+                try { trackObj.stop(); } catch (e) {}
+                return;
+            }
+            w.stopTrack = trackObj.stop;
+        }).catch(function () {});
+
+        w.timer = setInterval(function () { pollRestoredTask(w, server); }, 900);
+        pollRestoredTask(w, server);
+    }
+
+    var restoringActiveTask = false;
+    async function restoreActiveTask() {
+        if (restoringActiveTask || restoredTaskWatcher || taskBusy || state.promptId) return;
+        var meta = loadActiveTask();
+        if (!meta) return;
+        restoringActiveTask = true;
+        try {
+            var server = meta.server || getServer();
+            try {
+                server = await window.ComfyUI.resolve(server);
+            } catch (e) {
+                // ComfyUI 暂时离线：保留记录，等下次检测到在线后再恢复
+                return;
+            }
+            if (restoredTaskWatcher || taskBusy || state.promptId) return;
+            var inQueue = '';
+            try {
+                var q = await fetchComfyQueue(server);
+                inQueue = queueStateOfPrompt(q, meta.promptId);
+            } catch (e) {}
+            var entry = null;
+            try { entry = await fetchComfyHistoryEntry(server, meta.promptId); } catch (e) {}
+            if (restoredTaskWatcher || taskBusy || state.promptId) return;
+
+            if (inQueue) {
+                startRestoredTaskWatcher(meta, server, inQueue);
+                return;
+            }
+            if (entry) {
+                var outcome = historyOutcome(entry);
+                if (outcome === 'success') {
+                    state.promptId = meta.promptId;
+                    state.cancelling = false;
+                    setBusy(true);
+                    if (meta.startedAt) runStart = meta.startedAt;
+                    setProgress(96);
+                    setStatus('恢复任务结果…');
+                    log('→ 检测到上次任务已完成，正在恢复结果…', 'info');
+                    await finishRestoredTask(meta, 'success', entry);
+                } else if (outcome === 'error') {
+                    clearActiveTask();
+                    state.promptId = null;
+                    setProgress(0);
+                    setStatus('失败：ComfyUI 执行出错');
+                    log('✗ 上次任务在 ComfyUI 中执行失败', 'err');
+                } else {
+                    clearActiveTask();
+                }
+                return;
+            }
+            clearActiveTask();
+            log('→ 未在 ComfyUI 中找到上次运行的任务（可能已结束或服务已重启）', 'info');
+        } finally {
+            restoringActiveTask = false;
+        }
+    }
 
     // 刷新工作流列表
     $('btnRefresh').onclick = function () {
@@ -7788,6 +8184,7 @@
     applyComplexSettings();
     initMaskBrush();
     setBusy(false);
+    restoreActiveTask();
     diag('init done, comfyDir="' + ($('comfyDir') ? $('comfyDir').value : '') + '"');
     checkComfyStatus();
 })();
