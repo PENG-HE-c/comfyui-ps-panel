@@ -715,16 +715,57 @@
         el.appendChild(div);
         el.scrollTop = el.scrollHeight;
     }
+    var PROGRESS_STYLE_KEY = 'comfyui-progress-style';
+    var progressStyleCurrent = 'default';
+    var progressPct = 0;
+    var progressFlameBar = null;
+    function getProgressFlameBar() {
+        if (!window.RocketFlameBar) return null;
+        if (!progressFlameBar) {
+            var canvas = $('progressFlameFx');
+            var track = $('progressTrack');
+            if (!canvas || !track) return null;
+            progressFlameBar = new window.RocketFlameBar(canvas, track, { res: 0.72 });
+        }
+        return progressFlameBar;
+    }
+    function syncProgressFlame(forceResize) {
+        var wrap = $('progressWrap');
+        if (!wrap) return;
+        var isFlame = progressStyleCurrent === 'flame';
+        var wasFlame = wrap.classList.contains('flame-mode');
+        if (isFlame) wrap.classList.add('flame-mode');
+        else wrap.classList.remove('flame-mode');
+        if (!isFlame) {
+            if (progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
+            return;
+        }
+        var bar = getProgressFlameBar();
+        if (!bar) return;
+        if (forceResize || !wasFlame) bar.resize();
+        bar.setProgress(progressPct, !!forceResize);
+        var wantActive = wrap.classList.contains('animate');
+        if (wantActive !== !!bar.active) bar.setActive(wantActive);
+    }
+    function applyProgressStyle(style) {
+        progressStyleCurrent = style === 'flame' ? 'flame' : 'default';
+        var radios = document.querySelectorAll('input[name="progressStyle"]');
+        Array.prototype.forEach.call(radios, function (r) { r.checked = (r.value === progressStyleCurrent); });
+        syncProgressFlame(true);
+    }
     function setProgress(pct) {
         var bar = $('progress');
         var wrap = $('progressWrap');
-        if (pct <= 0) {
+        var n = Math.max(0, Math.min(100, +pct || 0));
+        progressPct = n;
+        if (n <= 0) {
             bar.style.width = '0%';
             wrap.classList.remove('animate');
         } else {
-            bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+            bar.style.width = n + '%';
             wrap.classList.add('animate');
         }
+        syncProgressFlame(false);
     }
     function setStatus(txt) {
         var el = $('progressStatus');
@@ -5473,6 +5514,22 @@
         });
     })();
 
+    // 进度条样式：默认进度条 / 蓝色火焰进度条
+    (function initProgressStyle() {
+        var saved = 'default';
+        try { saved = localStorage.getItem(PROGRESS_STYLE_KEY) || 'default'; } catch (e) {}
+        applyProgressStyle(saved);
+        document.querySelectorAll('input[name="progressStyle"]').forEach(function (radio) {
+            radio.onchange = function () {
+                var val = this.value === 'flame' ? 'flame' : 'default';
+                if (progressStyleCurrent === val) return;
+                applyProgressStyle(val);
+                try { localStorage.setItem(PROGRESS_STYLE_KEY, val); } catch (e) {}
+                if (window.__prefsFlush) window.__prefsFlush([PROGRESS_STYLE_KEY]);
+            };
+        });
+    })();
+
     // 设置按钮：显示/隐藏下拉菜单
     $('btnSettings').onclick = function (e) {
         e.stopPropagation();
@@ -7614,6 +7671,7 @@
                             log('✓ 已置入 Photoshop（' + importMode + '）', 'ok');
                             setProgress(100);
                             $('progressWrap').classList.remove('animate');
+                            syncProgressFlame(false);
                             setStatus('完成');
                             state.apiAbortController = null;
                             return;
@@ -7657,6 +7715,7 @@
             log('✓ 已置入 Photoshop（' + importMode + '）', 'ok');
             setProgress(100);
             $('progressWrap').classList.remove('animate');
+            syncProgressFlame(false);
             setStatus('完成');
             state.apiAbortController = null;
         }

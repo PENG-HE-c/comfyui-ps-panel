@@ -394,9 +394,63 @@ body::-webkit-scrollbar-thumb,
 .settings-group-body #btnToggleLog { margin-top: 0; }
 .settings-group-body #btnToggleMerge { margin-top: 0; }
 .progress-wrap { margin-top: 14px; height: 14px; background: var(--theme-bg, #1a1a22); border: 1px solid var(--theme-border, #2a2a36); border-radius: 7px; overflow: visible; position: relative; }
+.progress-track { position: relative; width: 100%; height: 100%; }
 .progress { height: 100%; width: 0%; background: linear-gradient(90deg, #3a6df0, #5a8dff); border-radius: 7px; transition: width .3s ease; box-shadow: 0 0 8px rgba(74,125,255,.5), 0 0 12px rgba(90,141,255,.3); position: relative; overflow: visible; }
 .flame { position: absolute; top: -15px; right: 0px; height: 36px; width: auto; display: none; pointer-events: none; }
 .progress-wrap.animate .flame { display: block; }
+/* ---------- 蓝色火焰进度条样式（配合 progress-flame.js） ---------- */
+.progress-flame-fx { display: none; position: absolute; left: -64px; top: 50%; width: calc(100% + 64px); height: 52px; transform: translateY(-50%); pointer-events: none; z-index: 2; }
+.progress-wrap.flame-mode { margin-left: 0; width: auto; border: 1px solid transparent !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
+.progress-wrap.flame-mode .progress-flame-fx { display: block; }
+.progress-wrap.flame-mode.animate .flame,
+.progress-wrap.flame-mode .flame { display: none !important; }
+.progress-wrap.flame-mode .progress-track {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #0a1126, #050914);
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, .24),
+    0 0 18px rgba(40, 128, 255, .22),
+    inset 0 2px 6px rgba(0, 0, 0, .72),
+    inset 0 -1px 0 rgba(130, 190, 255, .10);
+  overflow: hidden;
+}
+.progress-wrap.flame-mode .progress {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, .05) 42%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #1747d6 0%, #2a7dff 42%, #4fbdff 80%, #93e8ff 100%);
+  box-shadow: inset 0 -2px 5px rgba(4, 10, 40, .5), 0 0 10px rgba(74, 157, 255, .45);
+  transition: width .3s ease;
+  position: relative;
+}
+.progress-wrap.flame-mode .progress::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, .42) 50%, rgba(255, 255, 255, 0) 66%);
+  background-size: 220px 100%;
+  background-repeat: repeat-x;
+  animation: progressFlameSheen 1.4s linear infinite;
+  mix-blend-mode: screen;
+}
+.progress-wrap.flame-mode .progress::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  background: linear-gradient(90deg, rgba(190, 242, 255, 0) 0%, rgba(196, 244, 255, .85) 85%);
+}
+@keyframes progressFlameSheen {
+  from { background-position: -220px 0; }
+  to { background-position: 0 0; }
+}
 .progress-status { margin-top: 6px; font-size: 11px; color: #a0a8c0; min-height: 16px; font-family: Consolas, monospace; margin-bottom: -4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px; }
 .progress-status.status-failed { color: #ff4d4f !important; }
 .hidden { display: none; }
