@@ -23,8 +23,8 @@
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     }
 
-    // 红色电能色带：深暗红 → 绯红 → 亮红 → 橙红 → 浅粉白高光
-    const STOPS = [
+    // 红色 / 绿色电能色带：深暗色 → 主色 → 高亮 → 浅白高光
+    const RED_STOPS = [
         [0.00,  36,   2,   8, 255],
         [0.14,  92,   4,  14, 255],
         [0.30, 168,   8,  22, 255],
@@ -34,17 +34,58 @@
         [0.92, 255, 196, 176, 255],
         [1.00, 255, 244, 236, 255]
     ];
-    const LUT = new Uint8ClampedArray(256 * 4);
-    for (let i = 0; i < 256; i++) {
-        const k = i / 255;
-        let s = 0;
-        while (s < STOPS.length - 2 && k > STOPS[s + 1][0]) s++;
-        const A = STOPS[s], B = STOPS[s + 1];
-        const f = clamp((k - A[0]) / (B[0] - A[0]), 0, 1);
-        LUT[i * 4]     = lerp(A[1], B[1], f);
-        LUT[i * 4 + 1] = lerp(A[2], B[2], f);
-        LUT[i * 4 + 2] = lerp(A[3], B[3], f);
-        LUT[i * 4 + 3] = lerp(A[4], B[4], f);
+    const GREEN_STOPS = [
+        [0.00,   2,  28,  10, 255],
+        [0.14,   4,  70,  22, 255],
+        [0.30,   8, 132,  42, 255],
+        [0.48,  14, 196,  64, 255],
+        [0.64,  40, 236,  92, 255],
+        [0.80, 110, 255, 148, 255],
+        [0.92, 196, 255, 214, 255],
+        [1.00, 244, 255, 246, 255]
+    ];
+    function buildLut(stops) {
+        const lut = new Uint8ClampedArray(256 * 4);
+        for (let i = 0; i < 256; i++) {
+            const k = i / 255;
+            let s = 0;
+            while (s < stops.length - 2 && k > stops[s + 1][0]) s++;
+            const A = stops[s], B = stops[s + 1];
+            const f = clamp((k - A[0]) / (B[0] - A[0]), 0, 1);
+            lut[i * 4]     = lerp(A[1], B[1], f);
+            lut[i * 4 + 1] = lerp(A[2], B[2], f);
+            lut[i * 4 + 2] = lerp(A[3], B[3], f);
+            lut[i * 4 + 3] = lerp(A[4], B[4], f);
+        }
+        return lut;
+    }
+    const LUTS = {
+        red: buildLut(RED_STOPS),
+        green: buildLut(GREEN_STOPS)
+    };
+    // 各主题的发光、暗边、电光与火花颜色（RGB）
+    const PALETTES = {
+        red: {
+            bottomShadow: [60, 0, 0], innerStroke: [255, 210, 196],
+            flashFill: [255, 120, 96], flashBolt: [255, 150, 130],
+            tipHot: [255, 130, 108], tipMid: [255, 34, 38], tipFade: [220, 0, 20],
+            flareMid: [255, 198, 178], flareEnd: [255, 90, 80],
+            boltEdge: [60, 0, 6], boltGlow: [255, 40, 36], boltGlowStroke: [255, 54, 46],
+            boltCore: [255, 248, 244],
+            sparkCore: [255, 236, 220], sparkMid: [255, 96, 72], sparkOuter: [255, 28, 36], sparkFade: [220, 0, 20]
+        },
+        green: {
+            bottomShadow: [0, 40, 14], innerStroke: [206, 255, 222],
+            flashFill: [120, 255, 156], flashBolt: [150, 255, 176],
+            tipHot: [130, 255, 164], tipMid: [34, 238, 98], tipFade: [0, 170, 62],
+            flareMid: [190, 255, 208], flareEnd: [80, 255, 130],
+            boltEdge: [0, 42, 14], boltGlow: [40, 255, 104], boltGlowStroke: [54, 255, 116],
+            boltCore: [242, 255, 246],
+            sparkCore: [226, 255, 236], sparkMid: [86, 255, 132], sparkOuter: [28, 240, 90], sparkFade: [0, 170, 62]
+        }
+    };
+    function rgba(c, a) {
+        return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')';
     }
 
     function roundRectPath(ctx, x, y, w, h, r) {
@@ -73,6 +114,9 @@
             this.display = 0;
             this.time = 0;
             this.res = opts.res || 0.85;
+            this.theme = opts.theme === 'green' ? 'green' : 'red';
+            this.pal = PALETTES[this.theme];
+            this.lut = LUTS[this.theme];
             this.active = false;
             this.raf = null;
             this.lastTs = 0;
@@ -309,9 +353,9 @@
                     if (k < 0) k = 0; else if (k > 1) k = 1;
 
                     const qi = ((k * 255) | 0) << 2;
-                    data[q]     = LUT[qi];
-                    data[q + 1] = LUT[qi + 1];
-                    data[q + 2] = LUT[qi + 2];
+                    data[q]     = this.lut[qi];
+                    data[q + 1] = this.lut[qi + 1];
+                    data[q + 2] = this.lut[qi + 2];
                     data[q + 3] = 255;
                 }
             }
@@ -350,15 +394,15 @@
                 hg.addColorStop(0.00, 'rgba(255, 255, 255, 0.30)');
                 hg.addColorStop(0.32, 'rgba(255, 255, 255, 0.08)');
                 hg.addColorStop(0.58, 'rgba(255, 255, 255, 0)');
-                hg.addColorStop(0.86, 'rgba(70, 0, 0, 0)');
-                hg.addColorStop(1.00, 'rgba(60, 0, 0, 0.42)');
+                hg.addColorStop(0.86, rgba(this.pal.bottomShadow, 0));
+                hg.addColorStop(1.00, rgba(this.pal.bottomShadow, 0.42));
                 ctx.fillStyle = hg;
                 ctx.fillRect(x, y, fillW, h);
 
                 // 大闪电瞬时曝光
                 if (this.flash > 0.02) {
                     ctx.globalCompositeOperation = 'lighter';
-                    ctx.fillStyle = 'rgba(255, 120, 96, ' + (this.flash * 0.16).toFixed(3) + ')';
+                    ctx.fillStyle = rgba(this.pal.flashFill, (this.flash * 0.16).toFixed(3));
                     ctx.fillRect(x, y, fillW, h);
                     ctx.globalCompositeOperation = 'source-over';
                 }
@@ -369,7 +413,7 @@
                 // 填充胶囊内描边
                 roundRectPath(ctx, x, y, fillW, h, r);
                 ctx.lineWidth = 1;
-                ctx.strokeStyle = 'rgba(255, 210, 196, 0.34)';
+                ctx.strokeStyle = rgba(this.pal.innerStroke, 0.34);
                 ctx.stroke();
                 ctx.restore();
 
@@ -381,9 +425,9 @@
                 ctx.globalCompositeOperation = 'lighter';
                 const g = ctx.createRadialGradient(tipX, midY, 0, tipX, midY, tipR);
                 g.addColorStop(0.00, 'rgba(255, 255, 250, 0.82)');
-                g.addColorStop(0.22, 'rgba(255, 130, 108, 0.70)');
-                g.addColorStop(0.52, 'rgba(255, 34, 38, 0.32)');
-                g.addColorStop(1.00, 'rgba(220, 0, 20, 0)');
+                g.addColorStop(0.22, rgba(this.pal.tipHot, 0.70));
+                g.addColorStop(0.52, rgba(this.pal.tipMid, 0.32));
+                g.addColorStop(1.00, rgba(this.pal.tipFade, 0));
                 ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.arc(tipX, midY, tipR, 0, Math.PI * 2);
@@ -391,9 +435,9 @@
 
                 ctx.globalAlpha = 0.55;
                 const fg = ctx.createLinearGradient(tipX, midY - tipR * 0.9, tipX, midY + tipR * 0.9);
-                fg.addColorStop(0.00, 'rgba(255, 90, 80, 0)');
-                fg.addColorStop(0.50, 'rgba(255, 198, 178, 0.88)');
-                fg.addColorStop(1.00, 'rgba(255, 90, 80, 0)');
+                fg.addColorStop(0.00, rgba(this.pal.flareEnd, 0));
+                fg.addColorStop(0.50, rgba(this.pal.flareMid, 0.88));
+                fg.addColorStop(1.00, rgba(this.pal.flareEnd, 0));
                 ctx.fillStyle = fg;
                 ctx.fillRect(tipX - 0.8, midY - tipR * 0.9, 1.6, tipR * 1.8);
                 ctx.restore();
@@ -413,7 +457,7 @@
 
             if (this.flash > 0.02 && fillW > 0.5) {
                 ctx.globalCompositeOperation = 'lighter';
-                ctx.fillStyle = 'rgba(255, 150, 130, ' + (this.flash * 0.14).toFixed(3) + ')';
+                ctx.fillStyle = rgba(this.pal.flashBolt, (this.flash * 0.14).toFixed(3));
                 ctx.fillRect(this.barX, this.barY, fillW, this.barH);
                 ctx.globalCompositeOperation = 'source-over';
             }
@@ -459,20 +503,20 @@
             }
 
             ctx.save();
-            // ① 深红暗边：让电弧在亮红火焰底上仍有清晰轮廓
+            // ① 深色暗边：让电弧在亮色底上仍有清晰轮廓
             for (const path of paths) {
-                ctx.strokeStyle = 'rgba(60, 0, 6, ' + (alpha * 0.62).toFixed(3) + ')';
+                ctx.strokeStyle = rgba(this.pal.boltEdge, (alpha * 0.62).toFixed(3));
                 ctx.lineWidth = b.width * 2.8;
                 tracePath(ctx, path);
                 ctx.stroke();
             }
-            // ② 红色光晕（叠加提亮）
+            // ② 主题色光晕（叠加提亮）
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
-            ctx.shadowColor = 'rgba(255, 40, 36, ' + (alpha * 0.95).toFixed(3) + ')';
+            ctx.shadowColor = rgba(this.pal.boltGlow, (alpha * 0.95).toFixed(3));
             ctx.shadowBlur = 9;
             for (const path of paths) {
-                ctx.strokeStyle = 'rgba(255, 54, 46, ' + (alpha * 0.52).toFixed(3) + ')';
+                ctx.strokeStyle = rgba(this.pal.boltGlowStroke, (alpha * 0.52).toFixed(3));
                 ctx.lineWidth = b.width * 4.0;
                 tracePath(ctx, path);
                 ctx.stroke();
@@ -481,7 +525,7 @@
 
             // ③ 白热亮芯
             for (const path of paths) {
-                ctx.strokeStyle = 'rgba(255, 248, 244, ' + (alpha * 0.98).toFixed(3) + ')';
+                ctx.strokeStyle = rgba(this.pal.boltCore, (alpha * 0.98).toFixed(3));
                 ctx.lineWidth = b.width;
                 tracePath(ctx, path);
                 ctx.stroke();
@@ -501,10 +545,10 @@
                 const a = Math.pow(1 - k, 1.5);
                 const r = sp.size * 5.2;
                 const g = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, r);
-                g.addColorStop(0.00, 'rgba(255, 236, 220, ' + (a * 0.95).toFixed(3) + ')');
-                g.addColorStop(0.30, 'rgba(255, 96, 72, ' + (a * 0.92).toFixed(3) + ')');
-                g.addColorStop(0.62, 'rgba(255, 28, 36, ' + (a * 0.48).toFixed(3) + ')');
-                g.addColorStop(1.00, 'rgba(220, 0, 20, 0)');
+                g.addColorStop(0.00, rgba(this.pal.sparkCore, (a * 0.95).toFixed(3)));
+                g.addColorStop(0.30, rgba(this.pal.sparkMid, (a * 0.92).toFixed(3)));
+                g.addColorStop(0.62, rgba(this.pal.sparkOuter, (a * 0.48).toFixed(3)));
+                g.addColorStop(1.00, rgba(this.pal.sparkFade, 0));
                 ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);

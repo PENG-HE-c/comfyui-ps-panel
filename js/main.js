@@ -720,6 +720,7 @@
     var progressPct = 0;
     var progressFlameBar = null;
     var progressLightningBar = null;
+    var progressGreenLightningBar = null;
     function getProgressFlameBar() {
         if (!window.RocketFlameBar) return null;
         if (!progressFlameBar) {
@@ -736,24 +737,36 @@
             var canvas = $('progressLightningFx');
             var track = $('progressTrack');
             if (!canvas || !track) return null;
-            progressLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85 });
+            progressLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85, theme: 'red' });
         }
         return progressLightningBar;
+    }
+    function getProgressGreenLightningBar() {
+        if (!window.RedLightningBar) return null;
+        if (!progressGreenLightningBar) {
+            var canvas = $('progressGreenLightningFx');
+            var track = $('progressTrack');
+            if (!canvas || !track) return null;
+            progressGreenLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85, theme: 'green' });
+        }
+        return progressGreenLightningBar;
     }
     function syncProgressFx(forceResize) {
         var wrap = $('progressWrap');
         if (!wrap) return;
         var isFlame = progressStyleCurrent === 'flame';
         var isLightning = progressStyleCurrent === 'lightning';
+        var isGreenLightning = progressStyleCurrent === 'greenLightning';
         var wasFlame = wrap.classList.contains('flame-mode');
         var wasLightning = wrap.classList.contains('lightning-mode');
-        if (isFlame) wrap.classList.add('flame-mode');
-        else wrap.classList.remove('flame-mode');
-        if (isLightning) wrap.classList.add('lightning-mode');
-        else wrap.classList.remove('lightning-mode');
+        var wasGreenLightning = wrap.classList.contains('green-lightning-mode');
+        wrap.classList.toggle('flame-mode', isFlame);
+        wrap.classList.toggle('lightning-mode', isLightning);
+        wrap.classList.toggle('green-lightning-mode', isGreenLightning);
 
         if (!isFlame && progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
         if (!isLightning && progressLightningBar && progressLightningBar.active) progressLightningBar.setActive(false);
+        if (!isGreenLightning && progressGreenLightningBar && progressGreenLightningBar.active) progressGreenLightningBar.setActive(false);
 
         var wantActive = wrap.classList.contains('animate');
 
@@ -773,9 +786,17 @@
                 if (wantActive !== !!lbar.active) lbar.setActive(wantActive);
             }
         }
+        if (isGreenLightning) {
+            var gbar = getProgressGreenLightningBar();
+            if (gbar) {
+                if (forceResize || !wasGreenLightning) gbar.resize();
+                gbar.setProgress(progressPct, !!forceResize);
+                if (wantActive !== !!gbar.active) gbar.setActive(wantActive);
+            }
+        }
     }
     function applyProgressStyle(style) {
-        progressStyleCurrent = (style === 'flame' || style === 'lightning') ? style : 'default';
+        progressStyleCurrent = (style === 'flame' || style === 'lightning' || style === 'greenLightning') ? style : 'default';
         var radios = document.querySelectorAll('input[name="progressStyle"]');
         Array.prototype.forEach.call(radios, function (r) { r.checked = (r.value === progressStyleCurrent); });
         syncProgressFx(true);
@@ -5541,14 +5562,14 @@
         });
     })();
 
-    // 进度条样式：默认进度条 / 蓝色火焰进度条 / 红色闪电进度条
+    // 进度条样式：默认进度条 / 蓝色火焰进度条 / 红色闪电进度条 / 绿色闪电进度条
     (function initProgressStyle() {
         var saved = 'default';
         try { saved = localStorage.getItem(PROGRESS_STYLE_KEY) || 'default'; } catch (e) {}
         applyProgressStyle(saved);
         document.querySelectorAll('input[name="progressStyle"]').forEach(function (radio) {
             radio.onchange = function () {
-                var val = (this.value === 'flame' || this.value === 'lightning') ? this.value : 'default';
+                var val = (this.value === 'flame' || this.value === 'lightning' || this.value === 'greenLightning') ? this.value : 'default';
                 if (progressStyleCurrent === val) return;
                 applyProgressStyle(val);
                 try { localStorage.setItem(PROGRESS_STYLE_KEY, val); } catch (e) {}

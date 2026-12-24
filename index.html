@@ -140,6 +140,10 @@
                 <input type="radio" name="progressStyle" value="lightning" style="margin:0;width:14px;height:14px;vertical-align:middle;">
                 <span style="vertical-align:middle;margin-left:8px;">红色闪电</span>
               </div>
+              <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+                <input type="radio" name="progressStyle" value="greenLightning" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+                <span style="vertical-align:middle;margin-left:8px;">绿色闪电</span>
+              </div>
             </div>
           </div>
         </div>
@@ -680,7 +684,7 @@
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
           - 合并启停键：点击「合并启停键」后按钮文字变为「分离启停键」，并在下方显示「启动按钮 / 停止按钮」底色选择器；「启动 ComfyUI / 结束 ComfyUI」合并为一个按钮（启动绿色 / 结束红色），底部「启动任务 / 取消任务」也合并为一个按钮（启动绿色 / 取消红色），按当前状态自动切换；分离状态下按钮底色使用主题边框色<br>
           - 选择字体：支持系统字体，中文字体在上、英文字体在下，显示字体的真实族名<br>
-          - 进度条样式：可在「默认进度条」「蓝色火焰」「红色闪电」之间切换；蓝色火焰为细条 + 前端向后喷射的火箭尾焰，红色闪电为红色电能填充 + 条身内游走的电弧、分叉闪电与飞溅火花<br>
+          - 进度条样式：可在「默认进度条」「蓝色火焰」「红色闪电」「绿色闪电」之间切换；蓝色火焰为细条 + 前端向后喷射的火箭尾焰，红色 / 绿色闪电为对应红色 / 绿色电能填充 + 条身内游走的电弧、分叉闪电与飞溅火花<br>
           - PS 脚本：点击 + 添加本地 .jsx 到 ps-scripts 文件夹，- 删除，选择后点击「执行该脚本」运行</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 头像 / 名称与数据保存</b></p>
@@ -728,6 +732,7 @@
         </div>
         <canvas id="progressFlameFx" class="progress-flame-fx" aria-hidden="true"></canvas>
         <canvas id="progressLightningFx" class="progress-lightning-fx" aria-hidden="true"></canvas>
+        <canvas id="progressGreenLightningFx" class="progress-lightning-fx" aria-hidden="true"></canvas>
       </div>
       <div id="batchCounter" class="batch-counter" style="display:none;margin-top:6px;font-size:11px;color:#888;"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;">
