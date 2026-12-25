@@ -103,6 +103,38 @@
         logBg: '#1a1a20'
     };
 
+    // ---------- 锁定按钮颜色（激活按钮 / 选中选项高亮色） ----------
+    var LOCK_COLOR_KEY = 'comfyui-lock-color';
+    var LOCK_COLOR_DEFAULT = '#4a7dff';
+    var lockColorCurrent = LOCK_COLOR_DEFAULT;
+    function normalizeLockColor(v) {
+        var s = String(v || '').trim().toLowerCase();
+        if (/^#[0-9a-f]{3}$/.test(s)) {
+            s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+        }
+        if (/^#[0-9a-f]{6}$/.test(s)) return s;
+        return '';
+    }
+    function lockColor() { return lockColorCurrent || LOCK_COLOR_DEFAULT; }
+    function lockColorSoft(alpha) {
+        var hex = lockColor();
+        var n = parseInt(hex.slice(1), 16);
+        if (isNaN(n)) return 'rgba(74, 125, 255, ' + alpha + ')';
+        var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+        return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
+    }
+    function refreshLockColorVars() {
+        try {
+            document.documentElement.style.setProperty('--lock-color', lockColor());
+            document.documentElement.style.setProperty('--lock-color-soft', lockColorSoft(0.22));
+        } catch (e) {}
+    }
+    try {
+        var savedLockColor = normalizeLockColor(localStorage.getItem(LOCK_COLOR_KEY));
+        if (savedLockColor) lockColorCurrent = savedLockColor;
+        refreshLockColorVars();
+    } catch (eLockInit) {}
+
     // ---------- 图像缩放宽高（本地工作流 / 实时绘画 两套输入框联动） ----------
     // “默认像素”：按标签页分别锁定，锁定后运行任务时忽略工作流中的 ImageResize 节点
     var resizeLocked = { workflow: false, livepaint: false };
@@ -174,9 +206,9 @@
             // 按钮自身记录锁定状态，运行逻辑只认这个，保证“看到的状态”和“运行时的行为”永远一致
             btn.setAttribute('data-locked', locked ? '1' : '0');
             if (locked) {
-                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('background', lockColor(), 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
-                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.style.setProperty('border-color', lockColor(), 'important');
                 btn.title = '已启用：运行任务时图像缩放节点不参与运算（连线直通原图），宽高已锁定（再次点击恢复）';
             } else {
                 btn.style.removeProperty('background');
@@ -227,9 +259,9 @@
         if (btn) {
             btn.setAttribute('data-locked', locked ? '1' : '0');
             if (locked) {
-                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('background', lockColor(), 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
-                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.style.setProperty('border-color', lockColor(), 'important');
                 btn.title = '已启用：批量任务图像缩放节点不参与运算（连线直通原图），宽高已锁定（再次点击恢复）';
             } else {
                 btn.style.removeProperty('background');
@@ -290,9 +322,9 @@
         var on = !!ratioLock[tab];
         btn.setAttribute('data-on', on ? '1' : '0');
         if (on) {
-            btn.style.setProperty('background', '#4a7dff', 'important');
+            btn.style.setProperty('background', lockColor(), 'important');
             btn.style.setProperty('color', '#fff', 'important');
-            btn.style.setProperty('border-color', '#4a7dff', 'important');
+            btn.style.setProperty('border-color', lockColor(), 'important');
         } else {
             btn.style.removeProperty('background');
             btn.style.removeProperty('color');
@@ -3750,9 +3782,9 @@
             batchBtn.setAttribute('data-on', on ? '1' : '0');
             batchBtn.textContent = on ? '● 批量任务（已开）' : '批量任务';
             if (on) {
-                batchBtn.style.setProperty('background', '#4a7dff', 'important');
+                batchBtn.style.setProperty('background', lockColor(), 'important');
                 batchBtn.style.setProperty('color', '#ffffff', 'important');
-                batchBtn.style.setProperty('border-color', '#4a7dff', 'important');
+                batchBtn.style.setProperty('border-color', lockColor(), 'important');
             } else {
                 batchBtn.style.setProperty('background', '#2e9e5b', 'important');
                 batchBtn.style.setProperty('color', '#ffffff', 'important');
@@ -5704,9 +5736,9 @@
                 btn.style.removeProperty('color');
                 btn.style.removeProperty('border-color');
             } else {
-                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('background', lockColor(), 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
-                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.style.setProperty('border-color', lockColor(), 'important');
             }
         }
         if (persist) {
@@ -5858,9 +5890,9 @@
             btn.textContent = enabled ? '分离启停键' : '合并启停键';
             btn.title = enabled ? '点击关闭合并启停键' : '点击开启合并启停键';
             if (enabled) {
-                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('background', lockColor(), 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
-                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.style.setProperty('border-color', lockColor(), 'important');
             } else {
                 btn.style.removeProperty('background');
                 btn.style.removeProperty('color');
@@ -6124,7 +6156,7 @@
                     style.textContent = `
                         .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
+            #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
                         .title { color: ${t.text} !important; }
             h3 { color: ${t.text} !important; }
@@ -6138,7 +6170,7 @@
                         .footer .log { background: ${t.logBg} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
                         .tab-bar { background: ${t.bg} !important; border-color: ${t.border} !important; }
                         .tab-btn { color: ${t.textDim} !important; }
-                        .tab-btn.active { color: ${t.text} !important; border-bottom-color: #4a7dff !important; }
+                        .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
                         #comfyStatus.disconnected { color: #e74c3c !important; }
                         .ok { color: #4CAF50 !important; }
                         .err { color: #e74c3c !important; }
@@ -6149,7 +6181,7 @@
             #settingsDropdown span { color: ${t.textDim} !important; }
                         .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${t.border}40 !important; }
                         .wf-item { background: ${t.bg} !important; border-color: ${t.border} !important; color: ${t.text} !important; }
-                        .wf-item.active { background: ${t.panel} !important; border-color: #4a7dff !important; }
+                        .wf-item.active { background: var(--lock-color-soft, #22314f) !important; border-color: var(--lock-color, #4a7dff) !important; }
                         #livepaintCanvas { background: ${t.bg} !important; border: 1px solid ${t.border} !important; }
             #livepaintCanvas * { color: ${t.textDim} !important; }
             .hint, .config-card .hint { color: ${t.textDim} !important; }
@@ -6275,7 +6307,7 @@
         style.textContent = `
             .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
+            #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
             .title { color: ${t.text} !important; }
             h3 { color: ${t.text} !important; }
@@ -6289,7 +6321,7 @@
             .footer .log { background: ${t.logBg} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
             .tab-bar { background: ${t.bg} !important; border-color: ${t.border} !important; }
             .tab-btn { color: ${t.textDim} !important; }
-            .tab-btn.active { color: ${t.text} !important; border-bottom-color: #4a7dff !important; }
+            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
             #comfyStatus.disconnected { color: #e74c3c !important; }
             .ok { color: #4CAF50 !important; }
             .err { color: #e74c3c !important; }
@@ -6300,7 +6332,7 @@
             #settingsDropdown span { color: ${t.textDim} !important; }
             .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${t.border}40 !important; }
             .wf-item { background: ${t.bg} !important; border-color: ${t.border} !important; color: ${t.text} !important; }
-            .wf-item.active { background: ${t.panel} !important; border-color: #4a7dff !important; }
+            .wf-item.active { background: var(--lock-color-soft, #22314f) !important; border-color: var(--lock-color, #4a7dff) !important; }
             #livepaintCanvas { background: ${t.bg} !important; border: 1px solid ${t.border} !important; }
             #livepaintCanvas * { color: ${t.textDim} !important; }
             .hint, .config-card .hint { color: ${t.textDim} !important; }
@@ -6436,7 +6468,7 @@
         style.textContent = `
             .topbar, .monitor-bar, .card, .config-card, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${customColors.border} !important; }
-            #customThemePicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${customColors.border} !important; }
+            #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${customColors.border} !important; }
             .card label, .config-card label { color: ${customColors.textDim} !important; }
             .title { color: ${customColors.text} !important; }
             h3 { color: ${customColors.text} !important; }
@@ -6450,7 +6482,7 @@
             .footer .log { background: ${customColors.logBg} !important; color: ${customColors.text} !important; border-color: ${customColors.border} !important; }
             .tab-bar { background: ${customColors.bg} !important; border-color: ${customColors.border} !important; }
             .tab-btn { color: ${customColors.textDim} !important; }
-            .tab-btn.active { color: ${customColors.text} !important; border-bottom-color: #4a7dff !important; }
+            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
             #comfyStatus.disconnected { color: #e74c3c !important; }
             .ok { color: #4CAF50 !important; }
             .err { color: #e74c3c !important; }
@@ -6461,7 +6493,7 @@
             #settingsDropdown span { color: ${customColors.textDim} !important; }
             .theme-option:hover, .settings-group-title:hover, .settings-group.open > .settings-group-title { background: ${customColors.border}40 !important; }
             .wf-item { background: ${customColors.bg} !important; border-color: ${customColors.border} !important; color: ${customColors.text} !important; }
-            .wf-item.active { background: ${customColors.panel} !important; border-color: #4a7dff !important; }
+            .wf-item.active { background: var(--lock-color-soft, #22314f) !important; border-color: var(--lock-color, #4a7dff) !important; }
             #livepaintCanvas { background: ${customColors.bg} !important; border: 1px solid ${customColors.border} !important; }
             #livepaintCanvas * { color: ${customColors.textDim} !important; }
             .hint, .config-card .hint { color: ${customColors.textDim} !important; }
@@ -6705,6 +6737,70 @@
             var fb = localStorage.getItem('comfyui-theme-bg-data');
             if (fb && /^data:image\//i.test(fb)) applyThemeBgDataUrl(fb, '背景图');
         } catch (e2) {}
+    })();
+
+    // ---------- 锁定按钮颜色（激活按钮 / 选中选项高亮色） ----------
+    function paintLockedButton(btn, active) {
+        if (!btn) return;
+        if (active) {
+            btn.style.setProperty('background', lockColor(), 'important');
+            btn.style.setProperty('color', '#ffffff', 'important');
+            btn.style.setProperty('border-color', lockColor(), 'important');
+        } else {
+            btn.style.removeProperty('background');
+            btn.style.removeProperty('color');
+            btn.style.removeProperty('border-color');
+        }
+    }
+    function refreshLockColorButtons() {
+        ['btnImgResizeDefault', 'btnLiveImgResizeDefault', 'btnBatchResizeDefault'].forEach(function (id) {
+            var b = $(id);
+            if (b) paintLockedButton(b, b.getAttribute('data-locked') === '1');
+        });
+        ['btnImgResizeLock', 'btnBatchResizeLock', 'btnLiveImgResizeLock'].forEach(function (id) {
+            var b = $(id);
+            if (b) paintLockedButton(b, b.getAttribute('data-on') === '1');
+        });
+        var mergeBtn = $('btnToggleMerge');
+        if (mergeBtn) paintLockedButton(mergeBtn, mergeBtn.getAttribute('data-merge') === '1');
+        var batchBtn = $('btnBatch');
+        if (batchBtn) {
+            if (batchBtn.getAttribute('data-on') === '1') {
+                paintLockedButton(batchBtn, true);
+            } else {
+                batchBtn.style.setProperty('background', '#2e9e5b', 'important');
+                batchBtn.style.setProperty('color', '#ffffff', 'important');
+                batchBtn.style.setProperty('border-color', '#2e9e5b', 'important');
+            }
+        }
+        var logBtn = $('btnToggleLog');
+        if (logBtn) paintLockedButton(logBtn, logBtn.getAttribute('data-log-visible') === '0');
+        try {
+            if (typeof window.__updateCpuTempButton === 'function') window.__updateCpuTempButton();
+        } catch (e7) {}
+    }
+    function applyLockColor(color, persist) {
+        lockColorCurrent = normalizeLockColor(color) || LOCK_COLOR_DEFAULT;
+        refreshLockColorVars();
+        var inp = $('lockColorInput'), hexEl = $('lockColorHex');
+        if (inp) inp.value = lockColorCurrent;
+        if (hexEl) hexEl.textContent = lockColorCurrent.toUpperCase();
+        if (persist) {
+            try {
+                localStorage.setItem(LOCK_COLOR_KEY, lockColorCurrent);
+                if (window.__prefsFlush) window.__prefsFlush([LOCK_COLOR_KEY]);
+            } catch (e) {}
+        }
+        refreshLockColorButtons();
+    }
+    (function initLockColorPicker() {
+        var inp = $('lockColorInput'), hexEl = $('lockColorHex');
+        if (inp) {
+            inp.value = lockColor();
+            inp.oninput = function () { applyLockColor(this.value, true); };
+            inp.onchange = function () { applyLockColor(this.value, true); };
+        }
+        if (hexEl) hexEl.textContent = lockColor().toUpperCase();
     })();
 
     // ---------- 字体选择功能 ----------
@@ -8054,9 +8150,9 @@
             if (cpuTempEnabled) {
                 btn.textContent = '停用';
                 btn.title = '点击停用 CPU 温度监测并移除后台组件与启动任务';
-                btn.style.setProperty('background', '#4a7dff', 'important');
+                btn.style.setProperty('background', lockColor(), 'important');
                 btn.style.setProperty('color', '#ffffff', 'important');
-                btn.style.setProperty('border-color', '#4a7dff', 'important');
+                btn.style.setProperty('border-color', lockColor(), 'important');
             } else {
                 btn.textContent = '启用';
                 btn.title = '按需启用 CPU 温度监测（需要管理员授权安装开源传感器组件）';
@@ -8065,6 +8161,7 @@
                 btn.style.removeProperty('border-color');
             }
         }
+        window.__updateCpuTempButton = updateCpuTempButton;
         function setCpuTempVisible(visible) {
             var wrap = $('monCpuTempWrap');
             if (wrap) wrap.style.display = visible ? 'flex' : 'none';

@@ -134,6 +134,14 @@
               </div>
               <div style="font-size:10px;color:#666;margin-top:4px;line-height:1.4;text-align:left;">支持 GIF 动图，作用于面板区域</div>
             </div>
+            <!-- 锁定按钮颜色（激活按钮与选中选项的高亮色） -->
+            <div id="lockColorPicker" style="margin-top:10px;padding-top:8px;border-top:1px solid #3a3a48;">
+              <div style="font-size:12px;color:#888;margin-bottom:6px;text-align:left;">锁定按钮颜色</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="color" id="lockColorInput" value="#4a7dff" style="width:40px;height:24px;padding:0;cursor:pointer;flex:none;">
+                <span id="lockColorHex" style="font-size:11px;color:#888;font-family:Consolas,monospace;">#4A7DFF</span>
+              </div>
+            </div>
           </div>
         </div>
         <div class="settings-group" data-settings-group="progressStyle">
@@ -231,7 +239,7 @@
               <div class="settings-sidebar-head">插件版本更新</div>
               <button id="btnOnlineUpdate" type="button" class="btn small" style="width:100%;margin-top:0;padding:5px 8px;">在线更新</button>
               <label class="opt" style="margin-top:6px;display:flex;align-items:center;gap:6px;font-size:12px;color:#c9c9d6;cursor:pointer;user-select:none;" title="勾选后每 24 小时首次打开插件时自动检查并更新">
-                <input type="checkbox" id="autoUpdateChk" checked style="width:14px;height:14px;accent-color:#4a7dff;cursor:pointer;margin:0;">自动更新
+                <input type="checkbox" id="autoUpdateChk" checked style="width:14px;height:14px;cursor:pointer;margin:0;">自动更新
               </label>
               <div id="onlineUpdateStatus" style="display:none;font-size:11px;line-height:1.5;margin-top:4px;color:#888;word-break:break-all;text-align:left;"></div>
             </div>
@@ -694,6 +702,7 @@
           <p style="margin:0 0 12px 0;">- 点击标签栏最左侧齿轮图标打开设置菜单；菜单内按功能分组，鼠标指向某个标题时会在右侧自动展开对应侧边栏，移开后自动收起<br>
           - 主题切换：默认、太空蓝、黑色、灰色、白色、自定义（可调背景 / 面板 / 边框 / 文字 / 次要文字）<br>
           - 图像背景：在主题切换侧边栏选择本地图片（支持 GIF 动图），作为顶部栏、监控栏、主配置卡片、底部状态等面板区域的背景；点击「清除」恢复面板颜色<br>
+          - 锁定按钮颜色：自定义激活按钮（默认像素 / 等比 / 批量任务 / 状态日志 / 合并启停键 / CPU 温度监测等）以及选中标签、选项和勾选框的高亮颜色<br>
           - CPU 温度监测（可选组件，默认不启用）：点击「启用」后按需下载开源组件 LibreHardwareMonitor 到用户目录（约 6.3 MB），经管理员授权后在本机 127.0.0.1 读取温度；启用后顶部显示 CPU° 圆环，颜色随 25°–85° 绿→橙→红渐变；再次点击「停用」可移除自启动并关闭后台组件<br>
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
           - 合并启停键：点击「合并启停键」后按钮文字变为「分离启停键」，并在下方显示「启动按钮 / 停止按钮」底色选择器；「启动 ComfyUI / 结束 ComfyUI」合并为一个按钮（启动绿色 / 结束红色），底部「启动任务 / 取消任务」也合并为一个按钮（启动绿色 / 取消红色），按当前状态自动切换；分离状态下按钮底色使用主题边框色<br>
