@@ -4947,6 +4947,10 @@
         taskBusy = !!busy;
         $('btnRun').disabled = busy;
         $('btnCancel').disabled = !busy;
+        // 任务运行期间锁定当前标签页，防止切换标签页导致任务上下文错位；完成/停止/取消后解锁
+        document.querySelectorAll('.tab-btn').forEach(function (tabBtn) {
+            tabBtn.disabled = !!busy;
+        });
         // 任务运行期间锁定工作流下拉框，防止运行中切换工作流导致上下文错位；完成/取消后解锁
         var wfSelEl = $('wfSel');
         if (wfSelEl) wfSelEl.disabled = busy;
@@ -5585,6 +5589,7 @@
     // 标签页切换
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
         btn.onclick = function () {
+            if (taskBusy) return;   // 任务运行期间禁止切换标签页
             var tab = this.dataset.tab;
             state.uiTab = tab;   // 记录当前标签页，运行/缩放/加载都以此为准
             document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });

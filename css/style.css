@@ -80,6 +80,8 @@ body {
 .tab-btn { flex: 0 0 auto; padding: 10px 0; background: transparent; border: none; color: #888; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tab-btn.active { color: var(--lock-color, #4a7dff); border-bottom-color: var(--lock-color, #4a7dff); }
 .tab-btn:hover { color: #ccc; }
+.tab-btn:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
+.tab-btn.active:disabled { opacity: 1; cursor: default; }
 
 .config-card { padding: 14px; }
 .config-block { display: flex; flex-direction: column; gap: 6px; }
