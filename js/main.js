@@ -2439,6 +2439,7 @@
     // ---------- 实时绘画标签页 ----------
     // 实时联动按钮：自动捕获活动图层并生成
     var liveSyncTimer = null;
+    var liveSyncKeepUnlocked = false; // 停止联动后任务尚未收尾时，保持按钮可点击以便随时重新启动
     var lastB64Hash = ''; // 上次图像的哈希（用于检测是否有变化）
     $('btnLivePaintSync').onclick = async function () {
         if (liveSyncTimer) {
@@ -2447,17 +2448,31 @@
             liveSyncTimer = null;
             lastB64Hash = '';
             this.textContent = '🔴 启动实时联动';
-            log('→ 已停止实时联动', 'info');
+            if (taskBusy) {
+                liveSyncKeepUnlocked = true;
+                this.disabled = false;
+                syncRunButtonState();
+                var cancelBtn = $('btnCancel');
+                if (cancelBtn && !cancelBtn.disabled && typeof cancelBtn.onclick === 'function') cancelBtn.onclick();
+                log('→ 已停止实时联动并取消当前任务', 'info');
+            } else {
+                liveSyncKeepUnlocked = false;
+                syncRunButtonState();
+                log('→ 已停止实时联动', 'info');
+            }
             return;
         }
         // 启动联动
+        liveSyncKeepUnlocked = false;
+        lastB64Hash = ''; // 每次重新启动都先生成首帧，避免沿用上次联动的图像哈希而跳过
+        this.disabled = false;
         this.textContent = '⏹️ 停止实时联动';
         log('→ 启动实时联动（每2秒自动取图生成）…', 'info');
 
         liveSyncTimer = setInterval(async function () {
             try {
-                // 检查是否正在生成
-                if (state.promptId) return;
+                // 检查是否正在生成或仍有任务未收尾，避免重叠启动
+                if (taskBusy || state.promptId) return;
                 // 捕获活动图层
                 var tempPath = await psCmd('temp');
                 var stamp = Date.now();
@@ -2515,8 +2530,10 @@
                 lastB64Hash = '';
                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                 $('btnLivePaintSync').classList.remove('btn-danger');
+                syncRunButtonState();
             }
         }, 2000);
+        syncRunButtonState();
     };
 
     // 清空自定义节点ID
@@ -4718,6 +4735,7 @@
                                 lastB64Hash = '';
                                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                                 $('btnLivePaintSync').classList.remove('btn-danger');
+                                syncRunButtonState();
                             }
                             throw new Error('ComfyUI 执行出错');
                         } else if (msg.type === 'executed' && msg.data && msg.data.output && msg.data.output.images) {
@@ -4927,6 +4945,7 @@
                     $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                     $('btnLivePaintSync').classList.remove('btn-danger');
                     log('→ 已自动停止实时联动' + (wasCancel ? '' : '（生成失败）'), 'info');
+                    syncRunButtonState();
                 }
             } finally {
                 if (window.__stopTrack) { try { window.__stopTrack(); } catch (e) {} window.__stopTrack = null; }
@@ -4947,6 +4966,17 @@
     var taskLockedPanel = null;
     var taskLockPrevDisabled = null;
     var taskLockObserver = null;
+    function syncRunButtonState() {
+        var runBtn = $('btnRun');
+        if (runBtn) runBtn.disabled = !!taskBusy || activeTabName() === 'help' || !!liveSyncTimer;
+        // 实时联动进行中或刚停止待收尾时，实时联动按钮保持可点击；普通任务运行期间随面板锁定
+        var liveBtn = $('btnLivePaintSync');
+        if (liveBtn) {
+            if (liveSyncTimer || liveSyncKeepUnlocked) liveBtn.disabled = false;
+            else if (taskBusy) liveBtn.disabled = true;
+        }
+        refreshMergedTaskButton();
+    }
     function lockActiveTabContent() {
         if (taskLockedPanel) return;
         var panel = document.getElementById('tab-' + activeTabName());
@@ -4955,6 +4985,11 @@
         if (activeEl && panel.contains(activeEl) && typeof activeEl.blur === 'function') activeEl.blur();
         taskLockPrevDisabled = new Map();
         panel.querySelectorAll(TASK_LOCK_CONTROL_SELECTOR).forEach(function (el) {
+            // 实时联动进行中/刚停止待收尾时允许点击实时联动按钮（停止或重新启动）
+            if (el.id === 'btnLivePaintSync' && (liveSyncTimer || liveSyncKeepUnlocked)) {
+                taskLockPrevDisabled.set(el, false);
+                return;
+            }
             taskLockPrevDisabled.set(el, !!el.disabled);
             el.disabled = true;
         });
@@ -4965,6 +5000,7 @@
             taskLockObserver = new MutationObserver(function () {
                 if (!taskLockedPanel) return;
                 taskLockedPanel.querySelectorAll(TASK_LOCK_CONTROL_SELECTOR).forEach(function (el) {
+                    if (el.id === 'btnLivePaintSync' && (liveSyncTimer || liveSyncKeepUnlocked)) return;
                     if (!el.disabled) el.disabled = true;
                 });
             });
@@ -4991,12 +5027,14 @@
             if (prev && prev.has(el)) el.disabled = !!prev.get(el);
             else el.disabled = false;
         });
+        liveSyncKeepUnlocked = false;
     }
     // 拦截标签页内非表单控件（如自定义画布、可点击标签）在任务运行期间的交互
     ['click', 'mousedown', 'pointerdown', 'touchstart', 'dblclick', 'contextmenu', 'drop', 'dragover'].forEach(function (evtName) {
         document.addEventListener(evtName, function (e) {
             if (!taskBusy || !taskLockedPanel) return;
             if (e.target && taskLockedPanel.contains(e.target)) {
+                if ((liveSyncTimer || liveSyncKeepUnlocked) && e.target.closest && e.target.closest('#btnLivePaintSync')) return;
                 e.preventDefault();
                 e.stopPropagation();
             }
@@ -5004,11 +5042,10 @@
     });
     function setBusy(busy) {
         taskBusy = !!busy;
+        $('btnCancel').disabled = !busy;
         if (busy) lockActiveTabContent();
         else unlockActiveTabContent();
-        // 使用说明标签页不提供任务启动功能，始终禁用启动任务按钮
-        $('btnRun').disabled = busy || activeTabName() === 'help';
-        $('btnCancel').disabled = !busy;
+        syncRunButtonState();
         // 任务运行期间锁定当前标签页，防止切换标签页导致任务上下文错位；完成/停止/取消后解锁
         document.querySelectorAll('.tab-btn').forEach(function (tabBtn) {
             tabBtn.disabled = !!busy;
@@ -5018,7 +5055,6 @@
         if (wfSelEl) wfSelEl.disabled = busy;
         var liveWfSelEl = $('livepaintWfSel');
         if (liveWfSelEl) liveWfSelEl.disabled = busy;
-        refreshMergedTaskButton();
         var anim = $('loadingAnim');
         var stat = $('loadingStatic');
         if (anim) anim.style.display = busy ? 'inline-block' : 'none';
@@ -5663,18 +5699,17 @@
             var tabName = { workflow: '本地工作流', livepaint: '实时绘画', api: 'API接口', help: '使用说明' };
             log('→ 切换到「' + (tabName[tab] || tab) + '」标签页', 'info');
 
-            // 使用说明标签页禁用「启动任务」（含合并启停键）；切回其他标签页恢复（任务运行中仍保持禁用）
-            var runBtnEl = $('btnRun');
-            if (runBtnEl) runBtnEl.disabled = !!taskBusy || tab === 'help';
-            refreshMergedTaskButton();
-
             // 切换标签页时停止实时联动（避免冲突）
             if (tab !== 'livepaint' && liveSyncTimer) {
                 clearInterval(liveSyncTimer);
                 liveSyncTimer = null;
+                lastB64Hash = '';
                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
+                $('btnLivePaintSync').classList.remove('btn-danger');
                 log('→ 已停止实时联动（切换标签页）', 'info');
             }
+            // 使用说明标签页、任务运行中、实时联动进行中均禁用「启动任务」（含合并启停键）
+            syncRunButtonState();
 
             // 切换到实时绘画时，保存本地工作流配置并隔离
             if (tab === 'livepaint') {
