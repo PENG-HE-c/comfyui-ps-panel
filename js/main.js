@@ -4945,7 +4945,8 @@
     var taskBusy = false;
     function setBusy(busy) {
         taskBusy = !!busy;
-        $('btnRun').disabled = busy;
+        // 使用说明标签页不提供任务启动功能，始终禁用启动任务按钮
+        $('btnRun').disabled = busy || activeTabName() === 'help';
         $('btnCancel').disabled = !busy;
         // 任务运行期间锁定当前标签页，防止切换标签页导致任务上下文错位；完成/停止/取消后解锁
         document.querySelectorAll('.tab-btn').forEach(function (tabBtn) {
@@ -5600,6 +5601,11 @@
             document.getElementById('tab-help').style.display = (tab === 'help') ? '' : 'none';
             var tabName = { workflow: '本地工作流', livepaint: '实时绘画', api: 'API接口', help: '使用说明' };
             log('→ 切换到「' + (tabName[tab] || tab) + '」标签页', 'info');
+
+            // 使用说明标签页禁用「启动任务」（含合并启停键）；切回其他标签页恢复（任务运行中仍保持禁用）
+            var runBtnEl = $('btnRun');
+            if (runBtnEl) runBtnEl.disabled = !!taskBusy || tab === 'help';
+            refreshMergedTaskButton();
 
             // 切换标签页时停止实时联动（避免冲突）
             if (tab !== 'livepaint' && liveSyncTimer) {
