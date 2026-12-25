@@ -1,4 +1,4 @@
-// progress-flame.js —— 蓝色火焰进度条（Canvas 2D 火箭喷射尾焰）
+// progress-flame.js —— 火焰进度条（Canvas 2D 火箭喷射尾焰，默认蓝色，可自定义颜色）
 // 从独立示例移植，适配插件底部细进度条：仅当进度条处于 animate 状态时运行动画
 (function (root) {
     'use strict';
@@ -22,8 +22,9 @@
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     }
 
-    // 冷焰色带：亮度 → RGBA 的 256 级查找表
-    const STOPS = [
+    const DEFAULT_COLOR = '#2a7dff';
+    // 默认冷焰色带：亮度 → RGBA 的 256 级查找表
+    const DEFAULT_STOPS = [
         [0.00,   2,   8,  40,   0],
         [0.14,  10,  42, 168, 120],
         [0.34,  24,  98, 255, 235],
@@ -31,17 +32,53 @@
         [0.78,  92, 208, 255, 255],
         [1.00, 226, 246, 255, 255]
     ];
-    const LUT = new Uint8ClampedArray(256 * 4);
-    for (let i = 0; i < 256; i++) {
-        const k = i / 255;
-        let s = 0;
-        while (s < STOPS.length - 2 && k > STOPS[s + 1][0]) s++;
-        const A = STOPS[s], B = STOPS[s + 1];
-        const f = clamp((k - A[0]) / (B[0] - A[0]), 0, 1);
-        LUT[i * 4]     = lerp(A[1], B[1], f);
-        LUT[i * 4 + 1] = lerp(A[2], B[2], f);
-        LUT[i * 4 + 2] = lerp(A[3], B[3], f);
-        LUT[i * 4 + 3] = lerp(A[4], B[4], f);
+    function normalizeHex(v) {
+        let s = String(v || '').trim().toLowerCase();
+        if (!s) return '';
+        if (s.charAt(0) !== '#') s = '#' + s;
+        if (/^#[0-9a-f]{3}$/.test(s)) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+        return /^#[0-9a-f]{6}$/.test(s) ? s : '';
+    }
+    function hexToRgb(hex) {
+        const n = parseInt(normalizeHex(hex).slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function mixRgb(a, b, t) {
+        return [
+            Math.round(lerp(a[0], b[0], t)),
+            Math.round(lerp(a[1], b[1], t)),
+            Math.round(lerp(a[2], b[2], t))
+        ];
+    }
+    function rgba(c, a) {
+        return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')';
+    }
+    function buildStops(color) {
+        if (color === DEFAULT_COLOR) return DEFAULT_STOPS;
+        const c = hexToRgb(color), black = [0, 0, 0], white = [255, 255, 255];
+        return [
+            [0.00, mixRgb(c, black, 0.92)[0], mixRgb(c, black, 0.92)[1], mixRgb(c, black, 0.92)[2], 0],
+            [0.14, mixRgb(c, black, 0.58)[0], mixRgb(c, black, 0.58)[1], mixRgb(c, black, 0.58)[2], 120],
+            [0.34, mixRgb(c, black, 0.18)[0], mixRgb(c, black, 0.18)[1], mixRgb(c, black, 0.18)[2], 235],
+            [0.56, mixRgb(c, white, 0.12)[0], mixRgb(c, white, 0.12)[1], mixRgb(c, white, 0.12)[2], 255],
+            [0.78, mixRgb(c, white, 0.48)[0], mixRgb(c, white, 0.48)[1], mixRgb(c, white, 0.48)[2], 255],
+            [1.00, mixRgb(c, white, 0.88)[0], mixRgb(c, white, 0.88)[1], mixRgb(c, white, 0.88)[2], 255]
+        ];
+    }
+    function buildLut(stops) {
+        const lut = new Uint8ClampedArray(256 * 4);
+        for (let i = 0; i < 256; i++) {
+            const k = i / 255;
+            let s = 0;
+            while (s < stops.length - 2 && k > stops[s + 1][0]) s++;
+            const A = stops[s], B = stops[s + 1];
+            const f = clamp((k - A[0]) / (B[0] - A[0]), 0, 1);
+            lut[i * 4]     = lerp(A[1], B[1], f);
+            lut[i * 4 + 1] = lerp(A[2], B[2], f);
+            lut[i * 4 + 2] = lerp(A[3], B[3], f);
+            lut[i * 4 + 3] = lerp(A[4], B[4], f);
+        }
+        return lut;
     }
 
     class RocketFlameBar {
@@ -53,6 +90,9 @@
             this.display = 0;
             this.time = 0;
             this.res = opts.res || 0.72;
+            this.color = normalizeHex(opts.color) || DEFAULT_COLOR;
+            this.stops = buildStops(this.color);
+            this.lut = buildLut(this.stops);
             this.parts = [];
             this.emitAcc = 0;
             this.wasFull = false;
@@ -92,13 +132,33 @@
             c.width = c.height = s;
             const g = c.getContext('2d');
             const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-            grad.addColorStop(0.00, 'rgba(255,255,255,1)');
-            grad.addColorStop(0.22, 'rgba(170,235,255,0.95)');
-            grad.addColorStop(0.50, 'rgba(50,140,255,0.45)');
-            grad.addColorStop(1.00, 'rgba(20,60,200,0)');
+            if (this.color === DEFAULT_COLOR) {
+                grad.addColorStop(0.00, 'rgba(255,255,255,1)');
+                grad.addColorStop(0.22, 'rgba(170,235,255,0.95)');
+                grad.addColorStop(0.50, 'rgba(50,140,255,0.45)');
+                grad.addColorStop(1.00, 'rgba(20,60,200,0)');
+            } else {
+                const base = hexToRgb(this.color);
+                const hot = mixRgb(base, [255, 255, 255], 0.55);
+                const outer = mixRgb(base, [0, 0, 0], 0.45);
+                grad.addColorStop(0.00, 'rgba(255,255,255,1)');
+                grad.addColorStop(0.22, rgba(hot, 0.95));
+                grad.addColorStop(0.50, rgba(base, 0.45));
+                grad.addColorStop(1.00, rgba(outer, 0));
+            }
             g.fillStyle = grad;
             g.fillRect(0, 0, s, s);
             return c;
+        }
+
+        setColor(color) {
+            const v = normalizeHex(color) || DEFAULT_COLOR;
+            if (v === this.color) return;
+            this.color = v;
+            this.stops = buildStops(v);
+            this.lut = buildLut(this.stops);
+            this.sprite = this.makeSprite();
+            if (this.active) this.draw();
         }
 
         onResize() {
@@ -306,10 +366,10 @@
                         k = k * 0.82 + (k * k * (3 - 2 * k)) * 0.18;
 
                         const qi = ((k * 255) | 0) << 2;
-                        data[q]     = LUT[qi];
-                        data[q + 1] = LUT[qi + 1];
-                        data[q + 2] = LUT[qi + 2];
-                        data[q + 3] = LUT[qi + 3];
+                        data[q]     = this.lut[qi];
+                        data[q + 1] = this.lut[qi + 1];
+                        data[q + 2] = this.lut[qi + 2];
+                        data[q + 3] = this.lut[qi + 3];
                     }
                 }
             }
@@ -351,10 +411,20 @@
             if (prog > 0.2) {
                 const glowR = Rmax * 1.25;
                 const g = ctx.createRadialGradient(nx, ny, 0, nx, ny, glowR);
-                g.addColorStop(0.00, 'rgba(255,255,255,0.70)');
-                g.addColorStop(0.20, 'rgba(140,230,255,0.55)');
-                g.addColorStop(0.50, 'rgba(46,136,255,0.28)');
-                g.addColorStop(1.00, 'rgba(20,60,200,0)');
+                if (this.color === DEFAULT_COLOR) {
+                    g.addColorStop(0.00, 'rgba(255,255,255,0.70)');
+                    g.addColorStop(0.20, 'rgba(140,230,255,0.55)');
+                    g.addColorStop(0.50, 'rgba(46,136,255,0.28)');
+                    g.addColorStop(1.00, 'rgba(20,60,200,0)');
+                } else {
+                    const base = hexToRgb(this.color);
+                    const hot = mixRgb(base, [255, 255, 255], 0.55);
+                    const outer = mixRgb(base, [0, 0, 0], 0.45);
+                    g.addColorStop(0.00, 'rgba(255,255,255,0.70)');
+                    g.addColorStop(0.20, rgba(hot, 0.55));
+                    g.addColorStop(0.50, rgba(base, 0.28));
+                    g.addColorStop(1.00, rgba(outer, 0));
+                }
                 ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.arc(nx, ny, glowR, 0, Math.PI * 2);

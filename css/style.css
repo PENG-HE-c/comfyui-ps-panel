@@ -400,9 +400,20 @@ body::-webkit-scrollbar-thumb,
 .progress { height: 100%; width: 0%; background: linear-gradient(90deg, #3a6df0, #5a8dff); border-radius: 7px; transition: width .3s ease; box-shadow: 0 0 8px rgba(74,125,255,.5), 0 0 12px rgba(90,141,255,.3); position: relative; overflow: visible; }
 .flame { position: absolute; top: -15px; right: 0px; height: 36px; width: auto; display: none; pointer-events: none; }
 .progress-wrap.animate .flame { display: block; }
-/* ---------- 蓝色火焰进度条样式（配合 progress-flame.js） ---------- */
+/* ---------- 火焰进度条样式（配合 progress-flame.js） ---------- */
 .progress-flame-fx { display: none; position: absolute; left: -64px; top: 50%; width: calc(100% + 64px); height: 52px; transform: translateY(-50%); pointer-events: none; z-index: 2; }
-.progress-wrap.flame-mode { margin-left: 0; width: auto; border: 1px solid transparent !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
+.progress-wrap.flame-mode {
+  --flame-track-bg: linear-gradient(180deg, #0a1126, #050914);
+  --flame-track-ring: rgba(96, 165, 250, .24);
+  --flame-track-glow: rgba(40, 128, 255, .22);
+  --flame-track-edge: rgba(130, 190, 255, .10);
+  --flame-progress-bg: linear-gradient(90deg, #1747d6 0%, #2a7dff 42%, #4fbdff 80%, #93e8ff 100%);
+  --flame-progress-inner: rgba(4, 10, 40, .5);
+  --flame-progress-glow: rgba(74, 157, 255, .45);
+  --flame-tip-fade: rgba(190, 242, 255, 0);
+  --flame-tip: rgba(196, 244, 255, .85);
+  margin-left: 0; width: auto; border: 1px solid transparent !important; background: transparent !important; box-shadow: none !important; overflow: visible !important;
+}
 .progress-wrap.flame-mode .progress-flame-fx { display: block; }
 .progress-wrap.flame-mode.animate .flame,
 .progress-wrap.flame-mode .flame { display: none !important; }
@@ -410,12 +421,12 @@ body::-webkit-scrollbar-thumb,
   height: 100%;
   width: 100%;
   border-radius: 999px;
-  background: linear-gradient(180deg, #0a1126, #050914);
+  background: var(--flame-track-bg);
   box-shadow:
-    inset 0 0 0 1px rgba(96, 165, 250, .24),
-    0 0 18px rgba(40, 128, 255, .22),
+    inset 0 0 0 1px var(--flame-track-ring),
+    0 0 18px var(--flame-track-glow),
     inset 0 2px 6px rgba(0, 0, 0, .72),
-    inset 0 -1px 0 rgba(130, 190, 255, .10);
+    inset 0 -1px 0 var(--flame-track-edge);
   overflow: hidden;
 }
 .progress-wrap.flame-mode .progress {
@@ -425,8 +436,8 @@ body::-webkit-scrollbar-thumb,
   overflow: hidden;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, .05) 42%, rgba(255, 255, 255, 0) 58%),
-    linear-gradient(90deg, #1747d6 0%, #2a7dff 42%, #4fbdff 80%, #93e8ff 100%);
-  box-shadow: inset 0 -2px 5px rgba(4, 10, 40, .5), 0 0 10px rgba(74, 157, 255, .45);
+    var(--flame-progress-bg);
+  box-shadow: inset 0 -2px 5px var(--flame-progress-inner), 0 0 10px var(--flame-progress-glow);
   transition: width .3s ease;
   position: relative;
 }
@@ -447,16 +458,15 @@ body::-webkit-scrollbar-thumb,
   top: 0;
   bottom: 0;
   width: 18px;
-  background: linear-gradient(90deg, rgba(190, 242, 255, 0) 0%, rgba(196, 244, 255, .85) 85%);
+  background: linear-gradient(90deg, var(--flame-tip-fade) 0%, var(--flame-tip) 85%);
 }
 @keyframes progressFlameSheen {
   from { background-position: -220px 0; }
   to { background-position: 0 0; }
 }
-/* ---------- 红色 / 绿色闪电进度条样式（配合 progress-lightning.js） ---------- */
+/* ---------- 电弧进度条样式（配合 progress-lightning.js） ---------- */
 .progress-lightning-fx { display: none; position: absolute; left: -10px; top: 50%; width: calc(100% + 20px); height: 44px; transform: translateY(-50%); pointer-events: none; z-index: 2; }
-.progress-wrap.lightning-mode,
-.progress-wrap.green-lightning-mode {
+.progress-wrap.lightning-mode {
   margin-left: 0;
   width: auto;
   border: 1px solid transparent !important;
@@ -471,23 +481,10 @@ body::-webkit-scrollbar-thumb,
   --lt-progress-inner: rgba(50, 0, 4, .55);
   --lt-progress-glow: rgba(255, 36, 44, .55);
 }
-.progress-wrap.green-lightning-mode {
-  --lt-track-bg: linear-gradient(180deg, #05180a, #020a04);
-  --lt-track-ring: rgba(72, 255, 130, .28);
-  --lt-track-glow: rgba(32, 255, 100, .20);
-  --lt-track-edge: rgba(130, 255, 160, .12);
-  --lt-progress-bg: linear-gradient(90deg, #064e20 0%, #0ca43c 38%, #1fdf5c 74%, #6cff98 100%);
-  --lt-progress-inner: rgba(0, 50, 18, .55);
-  --lt-progress-glow: rgba(40, 255, 110, .55);
-}
-.progress-wrap.lightning-mode #progressLightningFx,
-.progress-wrap.green-lightning-mode #progressGreenLightningFx { display: block; }
+.progress-wrap.lightning-mode #progressLightningFx { display: block; }
 .progress-wrap.lightning-mode.animate .flame,
-.progress-wrap.lightning-mode .flame,
-.progress-wrap.green-lightning-mode.animate .flame,
-.progress-wrap.green-lightning-mode .flame { display: none !important; }
-.progress-wrap.lightning-mode .progress-track,
-.progress-wrap.green-lightning-mode .progress-track {
+.progress-wrap.lightning-mode .flame { display: none !important; }
+.progress-wrap.lightning-mode .progress-track {
   height: 100%;
   width: 100%;
   border-radius: 999px;
@@ -499,8 +496,7 @@ body::-webkit-scrollbar-thumb,
     inset 0 -1px 0 var(--lt-track-edge);
   overflow: hidden;
 }
-.progress-wrap.lightning-mode .progress,
-.progress-wrap.green-lightning-mode .progress {
+.progress-wrap.lightning-mode .progress {
   height: 100%;
   width: 0%;
   border-radius: 999px;

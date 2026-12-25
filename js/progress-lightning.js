@@ -1,5 +1,5 @@
-// progress-lightning.js —— 红色闪电进度条（Canvas 2D 等离子电弧）
-// 适配插件底部细进度条：底层沿用 DOM 胶囊轨道/填充，Canvas 只叠加红色电弧、热流纹理、端头电光与火花；
+// progress-lightning.js —— 电弧进度条（Canvas 2D 等离子电弧，默认红色，可自定义颜色）
+// 适配插件底部细进度条：底层沿用 DOM 胶囊轨道/填充，Canvas 只叠加电弧、热流纹理、端头电光与火花；
 // 仅当进度条处于 animate 状态时运行动画，停止时清空 Canvas，静态进度条仍由 DOM 样式呈现。
 (function (root) {
     'use strict';
@@ -23,8 +23,9 @@
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     }
 
-    // 红色 / 绿色电能色带：深暗色 → 主色 → 高亮 → 浅白高光
-    const RED_STOPS = [
+    const RED_DEFAULT_COLOR = '#ff232b';
+    // 默认红色电能色带：深暗色 → 主色 → 高亮 → 浅白高光
+    const RED_STOPS_DEFAULT = [
         [0.00,  36,   2,   8, 255],
         [0.14,  92,   4,  14, 255],
         [0.30, 168,   8,  22, 255],
@@ -34,16 +35,61 @@
         [0.92, 255, 196, 176, 255],
         [1.00, 255, 244, 236, 255]
     ];
-    const GREEN_STOPS = [
-        [0.00,   2,  28,  10, 255],
-        [0.14,   4,  70,  22, 255],
-        [0.30,   8, 132,  42, 255],
-        [0.48,  14, 196,  64, 255],
-        [0.64,  40, 236,  92, 255],
-        [0.80, 110, 255, 148, 255],
-        [0.92, 196, 255, 214, 255],
-        [1.00, 244, 255, 246, 255]
-    ];
+    function normalizeHex(v) {
+        let s = String(v || '').trim().toLowerCase();
+        if (!s) return '';
+        if (s.charAt(0) !== '#') s = '#' + s;
+        if (/^#[0-9a-f]{3}$/.test(s)) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+        return /^#[0-9a-f]{6}$/.test(s) ? s : '';
+    }
+    function hexToRgb(hex) {
+        const n = parseInt(normalizeHex(hex).slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function mixRgb(a, b, t) {
+        return [
+            Math.round(lerp(a[0], b[0], t)),
+            Math.round(lerp(a[1], b[1], t)),
+            Math.round(lerp(a[2], b[2], t))
+        ];
+    }
+    function buildRedStops(base) {
+        const c = hexToRgb(base), black = [0, 0, 0], white = [255, 255, 255];
+        const mk = (t, toward) => mixRgb(c, toward, t);
+        return [
+            [0.00, ...mk(0.86, black), 255],
+            [0.14, ...mk(0.64, black), 255],
+            [0.30, ...mk(0.34, black), 255],
+            [0.48, ...mk(0.09, black), 255],
+            [0.64, ...mk(0.05, white), 255],
+            [0.80, ...mk(0.30, white), 255],
+            [0.92, ...mk(0.72, white), 255],
+            [1.00, ...mk(0.95, white), 255]
+        ];
+    }
+    function buildRedPalette(base) {
+        const c = hexToRgb(base), black = [0, 0, 0], white = [255, 255, 255];
+        const mk = (t, toward) => mixRgb(c, toward, t);
+        return {
+            bottomShadow: mk(0.78, black),
+            innerStroke: mk(0.82, white),
+            flashFill: mk(0.42, white),
+            flashBolt: mk(0.55, white),
+            tipHot: mk(0.45, white),
+            tipMid: c,
+            tipFade: mk(0.15, black),
+            flareMid: mk(0.72, white),
+            flareEnd: mk(0.28, white),
+            boltEdge: mk(0.78, black),
+            boltGlow: c,
+            boltGlowStroke: mk(0.08, white),
+            boltCore: mk(0.93, white),
+            sparkCore: mk(0.88, white),
+            sparkMid: mk(0.27, white),
+            sparkOuter: c,
+            sparkFade: mk(0.15, black)
+        };
+    }
     function buildLut(stops) {
         const lut = new Uint8ClampedArray(256 * 4);
         for (let i = 0; i < 256; i++) {
@@ -59,30 +105,16 @@
         }
         return lut;
     }
-    const LUTS = {
-        red: buildLut(RED_STOPS),
-        green: buildLut(GREEN_STOPS)
-    };
-    // 各主题的发光、暗边、电光与火花颜色（RGB）
-    const PALETTES = {
-        red: {
-            bottomShadow: [60, 0, 0], innerStroke: [255, 210, 196],
-            flashFill: [255, 120, 96], flashBolt: [255, 150, 130],
-            tipHot: [255, 130, 108], tipMid: [255, 34, 38], tipFade: [220, 0, 20],
-            flareMid: [255, 198, 178], flareEnd: [255, 90, 80],
-            boltEdge: [60, 0, 6], boltGlow: [255, 40, 36], boltGlowStroke: [255, 54, 46],
-            boltCore: [255, 248, 244],
-            sparkCore: [255, 236, 220], sparkMid: [255, 96, 72], sparkOuter: [255, 28, 36], sparkFade: [220, 0, 20]
-        },
-        green: {
-            bottomShadow: [0, 40, 14], innerStroke: [206, 255, 222],
-            flashFill: [120, 255, 156], flashBolt: [150, 255, 176],
-            tipHot: [130, 255, 164], tipMid: [34, 238, 98], tipFade: [0, 170, 62],
-            flareMid: [190, 255, 208], flareEnd: [80, 255, 130],
-            boltEdge: [0, 42, 14], boltGlow: [40, 255, 104], boltGlowStroke: [54, 255, 116],
-            boltCore: [242, 255, 246],
-            sparkCore: [226, 255, 236], sparkMid: [86, 255, 132], sparkOuter: [28, 240, 90], sparkFade: [0, 170, 62]
-        }
+    const RED_LUT_DEFAULT = buildLut(RED_STOPS_DEFAULT);
+    // 默认红色主题的发光、暗边、电光与火花颜色（RGB）
+    const RED_PALETTE_DEFAULT = {
+        bottomShadow: [60, 0, 0], innerStroke: [255, 210, 196],
+        flashFill: [255, 120, 96], flashBolt: [255, 150, 130],
+        tipHot: [255, 130, 108], tipMid: [255, 34, 38], tipFade: [220, 0, 20],
+        flareMid: [255, 198, 178], flareEnd: [255, 90, 80],
+        boltEdge: [60, 0, 6], boltGlow: [255, 40, 36], boltGlowStroke: [255, 54, 46],
+        boltCore: [255, 248, 244],
+        sparkCore: [255, 236, 220], sparkMid: [255, 96, 72], sparkOuter: [255, 28, 36], sparkFade: [220, 0, 20]
     };
     function rgba(c, a) {
         return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')';
@@ -114,10 +146,9 @@
             this.display = 0;
             this.time = 0;
             this.res = opts.res || 0.85;
-            this.theme = opts.theme === 'green' ? 'green' : 'red';
-            this.pal = PALETTES[this.theme];
-            this.lut = LUTS[this.theme];
             this.active = false;
+            this.color = normalizeHex(opts.color) || RED_DEFAULT_COLOR;
+            this._applyColor(this.color);
             this.raf = null;
             this.lastTs = 0;
             this.cssW = 1;
@@ -148,6 +179,24 @@
                 this.ro.observe(this.track);
             }
             window.addEventListener('resize', this._onResize);
+        }
+
+        setColor(color) {
+            const v = normalizeHex(color) || RED_DEFAULT_COLOR;
+            if (v === this.color) return;
+            this.color = v;
+            this._applyColor(v);
+            if (this.active) this.draw();
+        }
+
+        _applyColor(color) {
+            if (color === RED_DEFAULT_COLOR) {
+                this.lut = RED_LUT_DEFAULT;
+                this.pal = RED_PALETTE_DEFAULT;
+            } else {
+                this.lut = buildLut(buildRedStops(color));
+                this.pal = buildRedPalette(color);
+            }
         }
 
         onResize() {

@@ -780,18 +780,29 @@
         el.scrollTop = el.scrollHeight;
     }
     var PROGRESS_STYLE_KEY = 'comfyui-progress-style';
+    var PROGRESS_FLAME_COLOR_KEY = 'comfyui-progress-flame-color';
+    var PROGRESS_LIGHTNING_COLOR_KEY = 'comfyui-progress-lightning-color';
+    var PROGRESS_FLAME_COLOR_DEFAULT = '#2a7dff';
+    var PROGRESS_LIGHTNING_COLOR_DEFAULT = '#ff232b';
     var progressStyleCurrent = 'default';
+    var progressFlameColor = PROGRESS_FLAME_COLOR_DEFAULT;
+    var progressLightningColor = PROGRESS_LIGHTNING_COLOR_DEFAULT;
+    try {
+        var savedFlameColor = parseHex6Flexible(localStorage.getItem(PROGRESS_FLAME_COLOR_KEY));
+        if (savedFlameColor) progressFlameColor = savedFlameColor;
+        var savedLightningColor = parseHex6Flexible(localStorage.getItem(PROGRESS_LIGHTNING_COLOR_KEY));
+        if (savedLightningColor) progressLightningColor = savedLightningColor;
+    } catch (eProgressColorInit) {}
     var progressPct = 0;
     var progressFlameBar = null;
     var progressLightningBar = null;
-    var progressGreenLightningBar = null;
     function getProgressFlameBar() {
         if (!window.RocketFlameBar) return null;
         if (!progressFlameBar) {
             var canvas = $('progressFlameFx');
             var track = $('progressTrack');
             if (!canvas || !track) return null;
-            progressFlameBar = new window.RocketFlameBar(canvas, track, { res: 0.72 });
+            progressFlameBar = new window.RocketFlameBar(canvas, track, { res: 0.72, color: progressFlameColor });
         }
         return progressFlameBar;
     }
@@ -801,36 +812,22 @@
             var canvas = $('progressLightningFx');
             var track = $('progressTrack');
             if (!canvas || !track) return null;
-            progressLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85, theme: 'red' });
+            progressLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85, color: progressLightningColor });
         }
         return progressLightningBar;
-    }
-    function getProgressGreenLightningBar() {
-        if (!window.RedLightningBar) return null;
-        if (!progressGreenLightningBar) {
-            var canvas = $('progressGreenLightningFx');
-            var track = $('progressTrack');
-            if (!canvas || !track) return null;
-            progressGreenLightningBar = new window.RedLightningBar(canvas, track, { res: 0.85, theme: 'green' });
-        }
-        return progressGreenLightningBar;
     }
     function syncProgressFx(forceResize) {
         var wrap = $('progressWrap');
         if (!wrap) return;
         var isFlame = progressStyleCurrent === 'flame';
         var isLightning = progressStyleCurrent === 'lightning';
-        var isGreenLightning = progressStyleCurrent === 'greenLightning';
         var wasFlame = wrap.classList.contains('flame-mode');
         var wasLightning = wrap.classList.contains('lightning-mode');
-        var wasGreenLightning = wrap.classList.contains('green-lightning-mode');
         wrap.classList.toggle('flame-mode', isFlame);
         wrap.classList.toggle('lightning-mode', isLightning);
-        wrap.classList.toggle('green-lightning-mode', isGreenLightning);
 
         if (!isFlame && progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
         if (!isLightning && progressLightningBar && progressLightningBar.active) progressLightningBar.setActive(false);
-        if (!isGreenLightning && progressGreenLightningBar && progressGreenLightningBar.active) progressGreenLightningBar.setActive(false);
 
         var wantActive = wrap.classList.contains('animate');
 
@@ -850,20 +847,111 @@
                 if (wantActive !== !!lbar.active) lbar.setActive(wantActive);
             }
         }
-        if (isGreenLightning) {
-            var gbar = getProgressGreenLightningBar();
-            if (gbar) {
-                if (forceResize || !wasGreenLightning) gbar.resize();
-                gbar.setProgress(progressPct, !!forceResize);
-                if (wantActive !== !!gbar.active) gbar.setActive(wantActive);
-            }
-        }
     }
     function applyProgressStyle(style) {
-        progressStyleCurrent = (style === 'flame' || style === 'lightning' || style === 'greenLightning') ? style : 'default';
+        progressStyleCurrent = (style === 'flame' || style === 'lightning') ? style : 'default';
         var radios = document.querySelectorAll('input[name="progressStyle"]');
         Array.prototype.forEach.call(radios, function (r) { r.checked = (r.value === progressStyleCurrent); });
         syncProgressFx(true);
+    }
+    function progressHexToRgb(hex) {
+        var n = parseInt((parseHex6Flexible(hex) || '#000000').slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function progressMixRgb(a, b, t) {
+        return [
+            Math.round(a[0] + (b[0] - a[0]) * t),
+            Math.round(a[1] + (b[1] - a[1]) * t),
+            Math.round(a[2] + (b[2] - a[2]) * t)
+        ];
+    }
+    function progressRgbCss(c) {
+        return 'rgb(' + c[0] + ', ' + c[1] + ', ' + c[2] + ')';
+    }
+    function progressRgbaCss(c, a) {
+        return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')';
+    }
+    function refreshProgressColorStyle() {
+        var css = '';
+        var black = [0, 0, 0], white = [255, 255, 255];
+        if (progressFlameColor !== PROGRESS_FLAME_COLOR_DEFAULT) {
+            var fb = progressHexToRgb(progressFlameColor);
+            var fTop = progressMixRgb(fb, black, 0.88);
+            var fBottom = progressMixRgb(fb, black, 0.96);
+            var fRing = progressMixRgb(fb, white, 0.35);
+            var fEdge = progressMixRgb(fb, white, 0.55);
+            var f1 = progressMixRgb(fb, black, 0.45);
+            var f3 = progressMixRgb(fb, white, 0.35);
+            var f4 = progressMixRgb(fb, white, 0.65);
+            var fInner = progressMixRgb(fb, black, 0.80);
+            var fTip = progressMixRgb(fb, white, 0.55);
+            css += '.progress-wrap.flame-mode{'
+                + '--flame-track-bg:linear-gradient(180deg,' + progressRgbCss(fTop) + ',' + progressRgbCss(fBottom) + ');'
+                + '--flame-track-ring:' + progressRgbaCss(fRing, 0.24) + ';'
+                + '--flame-track-glow:' + progressRgbaCss(fb, 0.22) + ';'
+                + '--flame-track-edge:' + progressRgbaCss(fEdge, 0.10) + ';'
+                + '--flame-progress-bg:linear-gradient(90deg,' + progressRgbCss(f1) + ' 0%,' + progressRgbCss(fb) + ' 42%,' + progressRgbCss(f3) + ' 80%,' + progressRgbCss(f4) + ' 100%);'
+                + '--flame-progress-inner:' + progressRgbaCss(fInner, 0.5) + ';'
+                + '--flame-progress-glow:' + progressRgbaCss(fb, 0.45) + ';'
+                + '--flame-tip-fade:' + progressRgbaCss(fTip, 0) + ';'
+                + '--flame-tip:' + progressRgbaCss(fTip, 0.85) + ';}';
+        }
+        if (progressLightningColor !== PROGRESS_LIGHTNING_COLOR_DEFAULT) {
+            var lb = progressHexToRgb(progressLightningColor);
+            var lTop = progressMixRgb(lb, black, 0.885);
+            var lBottom = progressMixRgb(lb, black, 0.958);
+            var lRing = progressMixRgb(lb, white, 0.12);
+            var lEdge = progressMixRgb(lb, white, 0.42);
+            var l1 = progressMixRgb(lb, black, 0.62);
+            var l2 = progressMixRgb(lb, black, 0.24);
+            var l4 = progressMixRgb(lb, white, 0.22);
+            var lInner = progressMixRgb(lb, black, 0.90);
+            css += '.progress-wrap.lightning-mode{'
+                + '--lt-track-bg:linear-gradient(180deg,' + progressRgbCss(lTop) + ',' + progressRgbCss(lBottom) + ');'
+                + '--lt-track-ring:' + progressRgbaCss(lRing, 0.28) + ';'
+                + '--lt-track-glow:' + progressRgbaCss(lb, 0.20) + ';'
+                + '--lt-track-edge:' + progressRgbaCss(lEdge, 0.12) + ';'
+                + '--lt-progress-bg:linear-gradient(90deg,' + progressRgbCss(l1) + ' 0%,' + progressRgbCss(l2) + ' 38%,' + progressRgbCss(lb) + ' 74%,' + progressRgbCss(l4) + ' 100%);'
+                + '--lt-progress-inner:' + progressRgbaCss(lInner, 0.55) + ';'
+                + '--lt-progress-glow:' + progressRgbaCss(lb, 0.55) + ';}';
+        }
+        var old = document.getElementById('progress-color-style');
+        if (!css) {
+            if (old) old.remove();
+            return;
+        }
+        var style = old || document.createElement('style');
+        style.id = 'progress-color-style';
+        style.textContent = css;
+        if (!old) document.head.appendChild(style);
+    }
+    function applyProgressFlameColor(color, persist, skipHexSync) {
+        progressFlameColor = parseHex6Flexible(color) || PROGRESS_FLAME_COLOR_DEFAULT;
+        var inp = $('flameColorInput'), hexEl = $('flameColorHex');
+        if (inp) inp.value = progressFlameColor;
+        if (hexEl && !skipHexSync) hexEl.value = progressFlameColor.toUpperCase();
+        refreshProgressColorStyle();
+        if (progressFlameBar && typeof progressFlameBar.setColor === 'function') progressFlameBar.setColor(progressFlameColor);
+        if (persist) {
+            try {
+                localStorage.setItem(PROGRESS_FLAME_COLOR_KEY, progressFlameColor);
+                if (window.__prefsFlush) window.__prefsFlush([PROGRESS_FLAME_COLOR_KEY]);
+            } catch (e) {}
+        }
+    }
+    function applyProgressLightningColor(color, persist, skipHexSync) {
+        progressLightningColor = parseHex6Flexible(color) || PROGRESS_LIGHTNING_COLOR_DEFAULT;
+        var inp = $('lightningColorInput'), hexEl = $('lightningColorHex');
+        if (inp) inp.value = progressLightningColor;
+        if (hexEl && !skipHexSync) hexEl.value = progressLightningColor.toUpperCase();
+        refreshProgressColorStyle();
+        if (progressLightningBar && typeof progressLightningBar.setColor === 'function') progressLightningBar.setColor(progressLightningColor);
+        if (persist) {
+            try {
+                localStorage.setItem(PROGRESS_LIGHTNING_COLOR_KEY, progressLightningColor);
+                if (window.__prefsFlush) window.__prefsFlush([PROGRESS_LIGHTNING_COLOR_KEY]);
+            } catch (e) {}
+        }
     }
     function setProgress(pct) {
         var bar = $('progress');
@@ -5628,19 +5716,38 @@
         });
     })();
 
-    // 进度条样式：默认进度条 / 蓝色火焰进度条 / 红色闪电进度条 / 绿色闪电进度条
+    // 进度条样式：默认进度条 / 火焰进度条 / 电弧进度条
     (function initProgressStyle() {
         var saved = 'default';
         try { saved = localStorage.getItem(PROGRESS_STYLE_KEY) || 'default'; } catch (e) {}
         applyProgressStyle(saved);
         document.querySelectorAll('input[name="progressStyle"]').forEach(function (radio) {
             radio.onchange = function () {
-                var val = (this.value === 'flame' || this.value === 'lightning' || this.value === 'greenLightning') ? this.value : 'default';
+                var val = (this.value === 'flame' || this.value === 'lightning') ? this.value : 'default';
                 if (progressStyleCurrent === val) return;
                 applyProgressStyle(val);
                 try { localStorage.setItem(PROGRESS_STYLE_KEY, val); } catch (e) {}
                 if (window.__prefsFlush) window.__prefsFlush([PROGRESS_STYLE_KEY]);
             };
+        });
+        // 火焰进度条 / 电弧进度条颜色设置
+        applyProgressFlameColor(progressFlameColor, false);
+        applyProgressLightningColor(progressLightningColor, false);
+        var flameInp = $('flameColorInput'), flameHex = $('flameColorHex');
+        var lightningInp = $('lightningColorInput'), lightningHex = $('lightningColorHex');
+        if (flameInp) {
+            flameInp.oninput = function () { applyProgressFlameColor(this.value, true); };
+            flameInp.onchange = function () { applyProgressFlameColor(this.value, true); };
+        }
+        bindHexColorInput(flameHex, flameInp, function () {
+            if (flameInp) applyProgressFlameColor(flameInp.value, true, true);
+        });
+        if (lightningInp) {
+            lightningInp.oninput = function () { applyProgressLightningColor(this.value, true); };
+            lightningInp.onchange = function () { applyProgressLightningColor(this.value, true); };
+        }
+        bindHexColorInput(lightningHex, lightningInp, function () {
+            if (lightningInp) applyProgressLightningColor(lightningInp.value, true, true);
         });
     })();
 
