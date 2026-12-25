@@ -218,6 +218,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--lock-color, #4a7
 input[type="radio"], input[type="checkbox"] { accent-color: var(--lock-color, #4a7dff) !important; }
 textarea { resize: vertical; line-height: 1.5; }
 #promptText { height: 160px; min-height: 160px; }
+#livepaintPrompt { min-height: 60px; }
 
 .row2 { display: flex; gap: 10px; }
 .row2 > div { flex: 1; }
