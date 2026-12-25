@@ -99,26 +99,49 @@
             <div id="customThemePicker" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid #3a3a48;">
               <div style="font-size:12px;color:#888;margin-bottom:6px;">自定义颜色</div>
               <div style="display:flex;flex-direction:column;gap:6px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:12px;color:#c9c9d6;width:60px;">背景</span>
-                  <input type="color" id="customBg" value="#1e1e24" style="width:40px;height:24px;padding:0;cursor:pointer;">
+                <div>
+                  <span style="font-size:11px;color:#c9c9d6;display:block;margin-bottom:2px;">背景</span>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <input type="color" id="customBg" value="#1e1e24" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                    <input type="text" id="customBgHex" value="#1E1E24" maxlength="7" spellcheck="false" class="color-hex-input">
+                  </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:12px;color:#c9c9d6;width:60px;">面板</span>
-                  <input type="color" id="customPanel" value="#282833" style="width:40px;height:24px;padding:0;cursor:pointer;">
+                <div>
+                  <span style="font-size:11px;color:#c9c9d6;display:block;margin-bottom:2px;">面板</span>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <input type="color" id="customPanel" value="#282833" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                    <input type="text" id="customPanelHex" value="#282833" maxlength="7" spellcheck="false" class="color-hex-input">
+                  </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:12px;color:#c9c9d6;width:60px;">边框</span>
-                  <input type="color" id="customBorder" value="#3a3a48" style="width:40px;height:24px;padding:0;cursor:pointer;">
+                <div>
+                  <span style="font-size:11px;color:#c9c9d6;display:block;margin-bottom:2px;">边框</span>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <input type="color" id="customBorder" value="#3a3a48" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                    <input type="text" id="customBorderHex" value="#3A3A48" maxlength="7" spellcheck="false" class="color-hex-input">
+                  </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:12px;color:#c9c9d6;width:60px;">文字</span>
-                  <input type="color" id="customText" value="#c9c9d6" style="width:40px;height:24px;padding:0;cursor:pointer;">
+                <div>
+                  <span style="font-size:11px;color:#c9c9d6;display:block;margin-bottom:2px;">文字</span>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <input type="color" id="customText" value="#c9c9d6" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                    <input type="text" id="customTextHex" value="#C9C9D6" maxlength="7" spellcheck="false" class="color-hex-input">
+                  </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:12px;color:#c9c9d6;width:60px;">次要文字</span>
-                  <input type="color" id="customTextDim" value="#888888" style="width:40px;height:24px;padding:0;cursor:pointer;">
+                <div>
+                  <span style="font-size:11px;color:#c9c9d6;display:block;margin-bottom:2px;">次要文字</span>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <input type="color" id="customTextDim" value="#888888" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                    <input type="text" id="customTextDimHex" value="#888888" maxlength="7" spellcheck="false" class="color-hex-input">
+                  </div>
                 </div>
+              </div>
+            </div>
+            <!-- 锁定按钮颜色（激活按钮与选中选项的高亮色） -->
+            <div id="lockColorPicker" style="margin-top:10px;padding-top:8px;border-top:1px solid #3a3a48;">
+              <div style="font-size:12px;color:#888;margin-bottom:6px;text-align:left;">锁定按钮颜色</div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <input type="color" id="lockColorInput" value="#4a7dff" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                <input type="text" id="lockColorHex" value="#4A7DFF" maxlength="7" spellcheck="false" class="color-hex-input" style="font-family:Consolas,monospace;">
               </div>
             </div>
             <!-- 图像背景（仅作用于面板颜色区域，支持 GIF 动图） -->
@@ -133,14 +156,6 @@
                 <button id="btnClearThemeBg" type="button" class="btn small" style="flex:none;padding:4px 7px;font-size:11px;">清除</button>
               </div>
               <div style="font-size:10px;color:#666;margin-top:4px;line-height:1.4;text-align:left;">支持 GIF 动图，作用于面板区域</div>
-            </div>
-            <!-- 锁定按钮颜色（激活按钮与选中选项的高亮色） -->
-            <div id="lockColorPicker" style="margin-top:10px;padding-top:8px;border-top:1px solid #3a3a48;">
-              <div style="font-size:12px;color:#888;margin-bottom:6px;text-align:left;">锁定按钮颜色</div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <input type="color" id="lockColorInput" value="#4a7dff" style="width:40px;height:24px;padding:0;cursor:pointer;flex:none;">
-                <span id="lockColorHex" style="font-size:11px;color:#888;font-family:Consolas,monospace;">#4A7DFF</span>
-              </div>
             </div>
           </div>
         </div>
@@ -189,13 +204,19 @@
             <div class="settings-sidebar-head">合并启停键</div>
             <button id="btnToggleMerge" type="button" class="btn small" style="width:100%;padding:5px 8px;">合并启停键</button>
             <div id="mergeColorPicker" style="display:none;margin-top:8px;padding-top:8px;">
-              <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
-                <span style="font-size:12px;color:#c9c9d6;width:60px;">启动按钮</span>
-                <input type="color" id="mergeStartColor" value="#2e9e5b" style="width:40px;height:24px;padding:0;cursor:pointer;">
+              <div style="margin-bottom:6px;">
+                <span style="font-size:12px;color:#c9c9d6;display:block;margin-bottom:3px;">启动按钮</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                  <input type="color" id="mergeStartColor" value="#2e9e5b" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                  <input type="text" id="mergeStartHex" value="#2E9E5B" maxlength="7" spellcheck="false" class="color-hex-input">
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:12px;color:#c9c9d6;width:60px;">停止按钮</span>
-                <input type="color" id="mergeStopColor" value="#8a2f2f" style="width:40px;height:24px;padding:0;cursor:pointer;">
+              <div>
+                <span style="font-size:12px;color:#c9c9d6;display:block;margin-bottom:3px;">停止按钮</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                  <input type="color" id="mergeStopColor" value="#8a2f2f" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                  <input type="text" id="mergeStopHex" value="#8A2F2F" maxlength="7" spellcheck="false" class="color-hex-input">
+                </div>
               </div>
             </div>
           </div>
@@ -701,8 +722,8 @@
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">6. 设置面板（标签栏最左侧 ⚙️）</b></p>
           <p style="margin:0 0 12px 0;">- 点击标签栏最左侧齿轮图标打开设置菜单；菜单内按功能分组，鼠标指向某个标题时会在右侧自动展开对应侧边栏，移开后自动收起<br>
           - 主题切换：默认、太空蓝、黑色、灰色、白色、自定义（可调背景 / 面板 / 边框 / 文字 / 次要文字）<br>
-          - 图像背景：在主题切换侧边栏选择本地图片（支持 GIF 动图），作为顶部栏、监控栏、主配置卡片、底部状态等面板区域的背景；点击「清除」恢复面板颜色<br>
           - 锁定按钮颜色：自定义激活按钮（默认像素 / 等比 / 批量任务 / 状态日志 / 合并启停键 / CPU 温度监测等）以及选中标签、选项和勾选框的高亮颜色<br>
+          - 图像背景：在主题切换侧边栏选择本地图片（支持 GIF 动图），作为顶部栏、监控栏、主配置卡片、底部状态等面板区域的背景；点击「清除」恢复面板颜色<br>
           - CPU 温度监测（可选组件，默认不启用）：点击「启用」后按需下载开源组件 LibreHardwareMonitor 到用户目录（约 6.3 MB），经管理员授权后在本机 127.0.0.1 读取温度；启用后顶部显示 CPU° 圆环，颜色随 25°–85° 绿→橙→红渐变；再次点击「停用」可移除自启动并关闭后台组件<br>
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
           - 合并启停键：点击「合并启停键」后按钮文字变为「分离启停键」，并在下方显示「启动按钮 / 停止按钮」底色选择器；「启动 ComfyUI / 结束 ComfyUI」合并为一个按钮（启动绿色 / 结束红色），底部「启动任务 / 取消任务」也合并为一个按钮（启动绿色 / 取消红色），按当前状态自动切换；分离状态下按钮底色使用主题边框色<br>

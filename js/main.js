@@ -107,13 +107,45 @@
     var LOCK_COLOR_KEY = 'comfyui-lock-color';
     var LOCK_COLOR_DEFAULT = '#4a7dff';
     var lockColorCurrent = LOCK_COLOR_DEFAULT;
-    function normalizeLockColor(v) {
+    function parseHex6Strict(v) {
         var s = String(v || '').trim().toLowerCase();
+        if (s && s.charAt(0) !== '#') s = '#' + s;
+        if (/^#[0-9a-f]{6}$/.test(s)) return s;
+        return '';
+    }
+    function parseHex6Flexible(v) {
+        var s = String(v || '').trim().toLowerCase();
+        if (s && s.charAt(0) !== '#') s = '#' + s;
         if (/^#[0-9a-f]{3}$/.test(s)) {
-            s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+            s = '#' + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2) + s.charAt(3) + s.charAt(3);
         }
         if (/^#[0-9a-f]{6}$/.test(s)) return s;
         return '';
+    }
+    function bindHexColorInput(hexEl, colorEl, onChange) {
+        if (!hexEl || !colorEl) return;
+        function syncFromColor() { hexEl.value = String(colorEl.value || '').toUpperCase(); }
+        hexEl.value = String(colorEl.value || '').toUpperCase();
+        function applyHex(allowShort) {
+            var v = allowShort ? parseHex6Flexible(hexEl.value) : parseHex6Strict(hexEl.value);
+            if (v) {
+                colorEl.value = v;
+                if (allowShort) hexEl.value = v.toUpperCase();
+                if (typeof onChange === 'function') onChange();
+                return true;
+            }
+            if (allowShort) syncFromColor();
+            return false;
+        }
+        hexEl.addEventListener('input', function () { applyHex(false); });
+        hexEl.addEventListener('change', function () { applyHex(true); });
+        hexEl.addEventListener('blur', function () { applyHex(true); });
+        hexEl.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); applyHex(true); hexEl.blur(); }
+        });
+    }
+    function normalizeLockColor(v) {
+        return parseHex6Flexible(v);
     }
     function lockColor() { return lockColorCurrent || LOCK_COLOR_DEFAULT; }
     function lockColorSoft(alpha) {
@@ -5799,8 +5831,21 @@
     }
     function syncMergeColorInputs() {
         var s = $('mergeStartColor'), p = $('mergeStopColor');
+        var sh = $('mergeStartHex'), ph = $('mergeStopHex');
         if (s) s.value = getMergeStartColor();
         if (p) p.value = getMergeStopColor();
+        if (sh && s) sh.value = String(s.value || '').toUpperCase();
+        if (ph && p) ph.value = String(p.value || '').toUpperCase();
+    }
+    function syncMergeHexFromPickers() {
+        var s = $('mergeStartColor'), p = $('mergeStopColor');
+        var sh = $('mergeStartHex'), ph = $('mergeStopHex');
+        if (sh && s) sh.value = String(s.value || '').toUpperCase();
+        if (ph && p) ph.value = String(p.value || '').toUpperCase();
+    }
+    function onMergeColorPickerChange() {
+        syncMergeHexFromPickers();
+        onMergeColorChange();
     }
     function onMergeColorChange() {
         var s = $('mergeStartColor'), p = $('mergeStopColor');
@@ -5938,13 +5983,15 @@
         }
     };
     if ($('mergeStartColor')) {
-        $('mergeStartColor').oninput = onMergeColorChange;
-        $('mergeStartColor').onchange = onMergeColorChange;
+        $('mergeStartColor').oninput = onMergeColorPickerChange;
+        $('mergeStartColor').onchange = onMergeColorPickerChange;
     }
     if ($('mergeStopColor')) {
-        $('mergeStopColor').oninput = onMergeColorChange;
-        $('mergeStopColor').onchange = onMergeColorChange;
+        $('mergeStopColor').oninput = onMergeColorPickerChange;
+        $('mergeStopColor').onchange = onMergeColorPickerChange;
     }
+    bindHexColorInput($('mergeStartHex'), $('mergeStartColor'), function () { onMergeColorChange(); });
+    bindHexColorInput($('mergeStopHex'), $('mergeStopColor'), function () { onMergeColorChange(); });
     try {
         var comfyStatusEl = $('comfyStatus');
         if (comfyStatusEl && window.MutationObserver) {
@@ -6563,6 +6610,19 @@
     }
 
     // 加载保存的自定义颜色
+    var CUSTOM_COLOR_FIELDS = [
+        ['customBg', 'customBgHex'],
+        ['customPanel', 'customPanelHex'],
+        ['customBorder', 'customBorderHex'],
+        ['customText', 'customTextHex'],
+        ['customTextDim', 'customTextDimHex']
+    ];
+    function syncCustomColorHexes() {
+        CUSTOM_COLOR_FIELDS.forEach(function (pair) {
+            var c = $(pair[0]), h = $(pair[1]);
+            if (c && h) h.value = String(c.value || '').toUpperCase();
+        });
+    }
     var savedCustom = localStorage.getItem('comfyui-custom-theme');
     if (savedCustom) {
         try {
@@ -6574,13 +6634,22 @@
             $('customTextDim').value = custom.textDim;
         } catch (e) {}
     }
+    syncCustomColorHexes();
 
-    // 自定义颜色输入事件
-    $('customBg').oninput = applyCustomTheme;
-    $('customPanel').oninput = applyCustomTheme;
-    $('customBorder').oninput = applyCustomTheme;
-    $('customText').oninput = applyCustomTheme;
-    $('customTextDim').oninput = applyCustomTheme;
+    // 自定义颜色输入事件（色块选择器与十六进制输入框双向同步）
+    (function initCustomColorInputs() {
+        CUSTOM_COLOR_FIELDS.forEach(function (pair) {
+            var c = $(pair[0]), h = $(pair[1]);
+            if (!c) return;
+            function onPickerChange() {
+                if (h) h.value = String(c.value || '').toUpperCase();
+                applyCustomTheme();
+            }
+            c.oninput = onPickerChange;
+            c.onchange = onPickerChange;
+            bindHexColorInput(h, c, applyCustomTheme);
+        });
+    })();
 
     // ---------- 主题图像背景（作用于面板颜色区域，支持 GIF 动图） ----------
     var themeBgDataUrl = '';
@@ -6779,12 +6848,12 @@
             if (typeof window.__updateCpuTempButton === 'function') window.__updateCpuTempButton();
         } catch (e7) {}
     }
-    function applyLockColor(color, persist) {
+    function applyLockColor(color, persist, skipHexSync) {
         lockColorCurrent = normalizeLockColor(color) || LOCK_COLOR_DEFAULT;
         refreshLockColorVars();
         var inp = $('lockColorInput'), hexEl = $('lockColorHex');
         if (inp) inp.value = lockColorCurrent;
-        if (hexEl) hexEl.textContent = lockColorCurrent.toUpperCase();
+        if (hexEl && !skipHexSync) hexEl.value = lockColorCurrent.toUpperCase();
         if (persist) {
             try {
                 localStorage.setItem(LOCK_COLOR_KEY, lockColorCurrent);
@@ -6800,7 +6869,10 @@
             inp.oninput = function () { applyLockColor(this.value, true); };
             inp.onchange = function () { applyLockColor(this.value, true); };
         }
-        if (hexEl) hexEl.textContent = lockColor().toUpperCase();
+        if (hexEl) hexEl.value = lockColor().toUpperCase();
+        bindHexColorInput(hexEl, inp, function () {
+            if (inp) applyLockColor(inp.value, true, true);
+        });
     })();
 
     // ---------- 字体选择功能 ----------
