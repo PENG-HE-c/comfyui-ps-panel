@@ -400,6 +400,46 @@ body::-webkit-scrollbar-thumb,
 .progress { height: 100%; width: 0%; background: linear-gradient(90deg, #3a6df0, #5a8dff); border-radius: 7px; transition: width .3s ease; box-shadow: 0 0 8px rgba(74,125,255,.5), 0 0 12px rgba(90,141,255,.3); position: relative; overflow: visible; }
 .flame { position: absolute; top: -15px; right: 0px; height: 36px; width: auto; display: none; pointer-events: none; }
 .progress-wrap.animate .flame { display: block; }
+/* ---------- 极简进度条样式（扁平圆柱形） ---------- */
+.progress-wrap.minimal-mode {
+  --min-track-bg: linear-gradient(180deg, #1b1b24 0%, #121219 100%);
+  --min-track-ring: rgba(255, 255, 255, .07);
+  --min-progress-bg: linear-gradient(180deg, #7dabf9 0%, #4f8df7 48%, #3a68b6 100%);
+  --min-progress-edge: rgba(18, 38, 86, .55);
+  --min-progress-glow: rgba(79, 141, 247, .22);
+  margin-left: 0;
+  width: auto;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+.progress-wrap.minimal-mode.animate .flame,
+.progress-wrap.minimal-mode .flame { display: none !important; }
+.progress-wrap.minimal-mode .progress-track {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--min-track-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--min-track-ring),
+    inset 0 1px 3px rgba(0, 0, 0, .72),
+    0 1px 0 rgba(255, 255, 255, .04);
+}
+.progress-wrap.minimal-mode .progress {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--min-progress-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .34),
+    inset 0 -1px 0 var(--min-progress-edge),
+    0 0 7px var(--min-progress-glow);
+  transition: width .3s ease;
+  position: relative;
+}
 /* ---------- 火焰进度条样式（配合 progress-flame.js） ---------- */
 .progress-flame-fx { display: none; position: absolute; left: -64px; top: 50%; width: calc(100% + 64px); height: 52px; transform: translateY(-50%); pointer-events: none; z-index: 2; }
 .progress-wrap.flame-mode {

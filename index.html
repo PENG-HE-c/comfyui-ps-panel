@@ -169,6 +169,16 @@
                 <span style="vertical-align:middle;margin-left:8px;">默认进度条</span>
               </div>
               <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
+                <input type="radio" name="progressStyle" value="minimal" style="margin:0;width:14px;height:14px;vertical-align:middle;">
+                <span style="vertical-align:middle;margin-left:8px;">极简进度条</span>
+              </div>
+              <div id="minimalColorPicker" style="margin:2px 0 8px 22px;">
+                <div style="display:flex;align-items:center;gap:5px;">
+                  <input type="color" id="minimalColorInput" value="#4f8df7" style="width:32px;height:24px;padding:0;cursor:pointer;flex:none;">
+                  <input type="text" id="minimalColorHex" value="#4F8DF7" maxlength="7" spellcheck="false" class="color-hex-input">
+                </div>
+              </div>
+              <div class="theme-option" style="padding:6px 0;font-size:13px;color:#c9c9d6;cursor:pointer;height:28px;line-height:16px;text-align:left;box-sizing:border-box;">
                 <input type="radio" name="progressStyle" value="flame" style="margin:0;width:14px;height:14px;vertical-align:middle;">
                 <span style="vertical-align:middle;margin-left:8px;">火焰进度条</span>
               </div>
@@ -736,7 +746,7 @@
           - 状态日志：点击「隐藏状态日志 / 显示状态日志」控制底部日志框显隐，隐藏后状态卡片自动收缩<br>
           - 合并启停键：点击「合并启停键」后按钮文字变为「分离启停键」，并在下方显示「启动按钮 / 停止按钮」底色选择器；「启动 ComfyUI / 结束 ComfyUI」合并为一个按钮（启动绿色 / 结束红色），底部「启动任务 / 取消任务」也合并为一个按钮（启动绿色 / 取消红色），按当前状态自动切换；分离状态下按钮底色使用主题边框色<br>
           - 选择字体：支持系统字体，中文字体在上、英文字体在下，显示字体的真实族名<br>
-          - 进度条样式：可在「默认进度条」「火焰进度条」「电弧进度条」之间切换；火焰进度条为细条 + 前端向后喷射的火箭尾焰，电弧进度条为电能填充 + 条身内游走的电弧、分叉闪电与飞溅火花；火焰与电弧的颜色可在各自标题下方自定义（支持颜色选择与十六进制数值输入）<br>
+          - 进度条样式：可在「默认进度条」「极简进度条」「火焰进度条」「电弧进度条」之间切换；极简进度条为扁平圆柱形（胶囊）纯色样式，颜色可在标题下方自定义；火焰进度条为细条 + 前端向后喷射的火箭尾焰，电弧进度条为电能填充 + 条身内游走的电弧、分叉闪电与飞溅火花；极简、火焰与电弧的颜色均支持颜色选择与十六进制数值输入<br>
           - PS 脚本：点击 + 添加本地 .jsx 到 ps-scripts 文件夹，- 删除，选择后点击「执行该脚本」运行</p>
 
           <p style="margin:0 0 8px 0;"><b style="color:#e6e6eb;">7. 头像 / 名称与数据保存</b></p>

@@ -780,14 +780,19 @@
         el.scrollTop = el.scrollHeight;
     }
     var PROGRESS_STYLE_KEY = 'comfyui-progress-style';
+    var PROGRESS_MINIMAL_COLOR_KEY = 'comfyui-progress-minimal-color';
     var PROGRESS_FLAME_COLOR_KEY = 'comfyui-progress-flame-color';
     var PROGRESS_LIGHTNING_COLOR_KEY = 'comfyui-progress-lightning-color';
+    var PROGRESS_MINIMAL_COLOR_DEFAULT = '#4f8df7';
     var PROGRESS_FLAME_COLOR_DEFAULT = '#2a7dff';
     var PROGRESS_LIGHTNING_COLOR_DEFAULT = '#ff232b';
     var progressStyleCurrent = 'default';
+    var progressMinimalColor = PROGRESS_MINIMAL_COLOR_DEFAULT;
     var progressFlameColor = PROGRESS_FLAME_COLOR_DEFAULT;
     var progressLightningColor = PROGRESS_LIGHTNING_COLOR_DEFAULT;
     try {
+        var savedMinimalColor = parseHex6Flexible(localStorage.getItem(PROGRESS_MINIMAL_COLOR_KEY));
+        if (savedMinimalColor) progressMinimalColor = savedMinimalColor;
         var savedFlameColor = parseHex6Flexible(localStorage.getItem(PROGRESS_FLAME_COLOR_KEY));
         if (savedFlameColor) progressFlameColor = savedFlameColor;
         var savedLightningColor = parseHex6Flexible(localStorage.getItem(PROGRESS_LIGHTNING_COLOR_KEY));
@@ -821,10 +826,12 @@
         if (!wrap) return;
         var isFlame = progressStyleCurrent === 'flame';
         var isLightning = progressStyleCurrent === 'lightning';
+        var isMinimal = progressStyleCurrent === 'minimal';
         var wasFlame = wrap.classList.contains('flame-mode');
         var wasLightning = wrap.classList.contains('lightning-mode');
         wrap.classList.toggle('flame-mode', isFlame);
         wrap.classList.toggle('lightning-mode', isLightning);
+        wrap.classList.toggle('minimal-mode', isMinimal);
 
         if (!isFlame && progressFlameBar && progressFlameBar.active) progressFlameBar.setActive(false);
         if (!isLightning && progressLightningBar && progressLightningBar.active) progressLightningBar.setActive(false);
@@ -849,7 +856,7 @@
         }
     }
     function applyProgressStyle(style) {
-        progressStyleCurrent = (style === 'flame' || style === 'lightning') ? style : 'default';
+        progressStyleCurrent = (style === 'flame' || style === 'lightning' || style === 'minimal') ? style : 'default';
         var radios = document.querySelectorAll('input[name="progressStyle"]');
         Array.prototype.forEach.call(radios, function (r) { r.checked = (r.value === progressStyleCurrent); });
         syncProgressFx(true);
@@ -874,6 +881,16 @@
     function refreshProgressColorStyle() {
         var css = '';
         var black = [0, 0, 0], white = [255, 255, 255];
+        if (progressMinimalColor !== PROGRESS_MINIMAL_COLOR_DEFAULT) {
+            var mb = progressHexToRgb(progressMinimalColor);
+            var mTop = progressMixRgb(mb, white, 0.26);
+            var mBottom = progressMixRgb(mb, black, 0.26);
+            var mEdge = progressMixRgb(mb, black, 0.62);
+            css += '.progress-wrap.minimal-mode{'
+                + '--min-progress-bg:linear-gradient(180deg,' + progressRgbCss(mTop) + ' 0%,' + progressRgbCss(mb) + ' 48%,' + progressRgbCss(mBottom) + ' 100%);'
+                + '--min-progress-edge:' + progressRgbaCss(mEdge, 0.55) + ';'
+                + '--min-progress-glow:' + progressRgbaCss(mb, 0.22) + ';}';
+        }
         if (progressFlameColor !== PROGRESS_FLAME_COLOR_DEFAULT) {
             var fb = progressHexToRgb(progressFlameColor);
             var fTop = progressMixRgb(fb, black, 0.88);
@@ -924,6 +941,19 @@
         style.id = 'progress-color-style';
         style.textContent = css;
         if (!old) document.head.appendChild(style);
+    }
+    function applyProgressMinimalColor(color, persist, skipHexSync) {
+        progressMinimalColor = parseHex6Flexible(color) || PROGRESS_MINIMAL_COLOR_DEFAULT;
+        var inp = $('minimalColorInput'), hexEl = $('minimalColorHex');
+        if (inp) inp.value = progressMinimalColor;
+        if (hexEl && !skipHexSync) hexEl.value = progressMinimalColor.toUpperCase();
+        refreshProgressColorStyle();
+        if (persist) {
+            try {
+                localStorage.setItem(PROGRESS_MINIMAL_COLOR_KEY, progressMinimalColor);
+                if (window.__prefsFlush) window.__prefsFlush([PROGRESS_MINIMAL_COLOR_KEY]);
+            } catch (e) {}
+        }
     }
     function applyProgressFlameColor(color, persist, skipHexSync) {
         progressFlameColor = parseHex6Flexible(color) || PROGRESS_FLAME_COLOR_DEFAULT;
@@ -5716,23 +5746,32 @@
         });
     })();
 
-    // 进度条样式：默认进度条 / 火焰进度条 / 电弧进度条
+    // 进度条样式：默认进度条 / 极简进度条 / 火焰进度条 / 电弧进度条
     (function initProgressStyle() {
         var saved = 'default';
         try { saved = localStorage.getItem(PROGRESS_STYLE_KEY) || 'default'; } catch (e) {}
         applyProgressStyle(saved);
         document.querySelectorAll('input[name="progressStyle"]').forEach(function (radio) {
             radio.onchange = function () {
-                var val = (this.value === 'flame' || this.value === 'lightning') ? this.value : 'default';
+                var val = (this.value === 'flame' || this.value === 'lightning' || this.value === 'minimal') ? this.value : 'default';
                 if (progressStyleCurrent === val) return;
                 applyProgressStyle(val);
                 try { localStorage.setItem(PROGRESS_STYLE_KEY, val); } catch (e) {}
                 if (window.__prefsFlush) window.__prefsFlush([PROGRESS_STYLE_KEY]);
             };
         });
-        // 火焰进度条 / 电弧进度条颜色设置
+        // 极简进度条 / 火焰进度条 / 电弧进度条颜色设置
+        applyProgressMinimalColor(progressMinimalColor, false);
         applyProgressFlameColor(progressFlameColor, false);
         applyProgressLightningColor(progressLightningColor, false);
+        var minimalInp = $('minimalColorInput'), minimalHex = $('minimalColorHex');
+        if (minimalInp) {
+            minimalInp.oninput = function () { applyProgressMinimalColor(this.value, true); };
+            minimalInp.onchange = function () { applyProgressMinimalColor(this.value, true); };
+        }
+        bindHexColorInput(minimalHex, minimalInp, function () {
+            if (minimalInp) applyProgressMinimalColor(minimalInp.value, true, true);
+        });
         var flameInp = $('flameColorInput'), flameHex = $('flameColorHex');
         var lightningInp = $('lightningColorInput'), lightningHex = $('lightningColorHex');
         if (flameInp) {
