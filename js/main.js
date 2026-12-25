@@ -4943,8 +4943,69 @@
     var runTimer = null;
     var runStart = 0;
     var taskBusy = false;
+    var TASK_LOCK_CONTROL_SELECTOR = 'input, select, textarea, button';
+    var taskLockedPanel = null;
+    var taskLockPrevDisabled = null;
+    var taskLockObserver = null;
+    function lockActiveTabContent() {
+        if (taskLockedPanel) return;
+        var panel = document.getElementById('tab-' + activeTabName());
+        if (!panel) return;
+        var activeEl = document.activeElement;
+        if (activeEl && panel.contains(activeEl) && typeof activeEl.blur === 'function') activeEl.blur();
+        taskLockPrevDisabled = new Map();
+        panel.querySelectorAll(TASK_LOCK_CONTROL_SELECTOR).forEach(function (el) {
+            taskLockPrevDisabled.set(el, !!el.disabled);
+            el.disabled = true;
+        });
+        panel.classList.add('task-locked');
+        taskLockedPanel = panel;
+        // 任务期间部分状态刷新逻辑可能会重新启用按钮/控件，这里持续锁住
+        if (window.MutationObserver) {
+            taskLockObserver = new MutationObserver(function () {
+                if (!taskLockedPanel) return;
+                taskLockedPanel.querySelectorAll(TASK_LOCK_CONTROL_SELECTOR).forEach(function (el) {
+                    if (!el.disabled) el.disabled = true;
+                });
+            });
+            taskLockObserver.observe(panel, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                attributeFilter: ['disabled']
+            });
+        }
+    }
+    function unlockActiveTabContent() {
+        if (taskLockObserver) {
+            taskLockObserver.disconnect();
+            taskLockObserver = null;
+        }
+        var panel = taskLockedPanel;
+        var prev = taskLockPrevDisabled;
+        taskLockedPanel = null;
+        taskLockPrevDisabled = null;
+        if (!panel) return;
+        panel.classList.remove('task-locked');
+        panel.querySelectorAll(TASK_LOCK_CONTROL_SELECTOR).forEach(function (el) {
+            if (prev && prev.has(el)) el.disabled = !!prev.get(el);
+            else el.disabled = false;
+        });
+    }
+    // 拦截标签页内非表单控件（如自定义画布、可点击标签）在任务运行期间的交互
+    ['click', 'mousedown', 'pointerdown', 'touchstart', 'dblclick', 'contextmenu', 'drop', 'dragover'].forEach(function (evtName) {
+        document.addEventListener(evtName, function (e) {
+            if (!taskBusy || !taskLockedPanel) return;
+            if (e.target && taskLockedPanel.contains(e.target)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, true);
+    });
     function setBusy(busy) {
         taskBusy = !!busy;
+        if (busy) lockActiveTabContent();
+        else unlockActiveTabContent();
         // 使用说明标签页不提供任务启动功能，始终禁用启动任务按钮
         $('btnRun').disabled = busy || activeTabName() === 'help';
         $('btnCancel').disabled = !busy;

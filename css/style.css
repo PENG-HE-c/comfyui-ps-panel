@@ -262,6 +262,11 @@ button.btn-click-pulse { animation: btnClickBorderPulse 0.52s ease-out; }
 #btnStartComfy:disabled, #btnStopComfy:disabled { cursor: not-allowed; opacity: 0.55; }
 #btnComfyToggle:disabled, #btnTaskToggle:disabled { cursor: not-allowed; opacity: 0.6; }
 select:disabled { cursor: not-allowed; opacity: 0.6; }
+.panel.task-locked input:disabled,
+.panel.task-locked select:disabled,
+.panel.task-locked textarea:disabled,
+.panel.task-locked button:disabled { opacity: 0.55; cursor: not-allowed; }
+.panel.task-locked { cursor: default; }
 .btn.small { width: auto; padding: 6px 12px; font-size: 12px; margin-top: 6px; }
 .btn-row { display: flex; gap: 8px; }
 .btn-row .btn { flex: 1; }
