@@ -6139,7 +6139,7 @@
     }
 
     function isLogVisible() {
-        return localStorage.getItem(LOG_VISIBLE_KEY) !== '0';
+        return localStorage.getItem(LOG_VISIBLE_KEY) === '1';
     }
     function applyLogVisibility(visible, persist) {
         var statusCard = document.querySelector('.footer .status');
