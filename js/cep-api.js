@@ -24,7 +24,7 @@
             if (p.indexOf('file://') === 0) p = p.slice(7);
             var cut = p.indexOf('index.html');
             if (cut >= 0) p = p.slice(0, cut);
-            return decodeURIComponent(p).replace(/\\/g, '/');
+            return decodeURIComponent(p).replace(/\\/g, '/').replace(/^\/+([A-Za-z]:)/, '$1');
         } catch (e) { return ''; }
     }
 

@@ -15,9 +15,15 @@
         var bundleId = env.bundleId || 'com.doubao.comfyui-ps-bridge';
         var tempRoot = env.tempRoot || os.tmpdir();
 
+        function normalizePath(target) {
+            var s = String(target || '');
+            if (/^\/+[A-Za-z]:/.test(s)) s = s.replace(/^\/+/, '');
+            return path.resolve(s);
+        }
+
         function isPluginDir(target) {
             if (!target) return false;
-            var resolved = path.resolve(String(target));
+            var resolved = normalizePath(target);
             var parsed = path.parse(resolved);
             if (!parsed || !parsed.root) return false;
             if (resolved.length <= parsed.root.length) return false;
@@ -62,7 +68,7 @@
             return !fs.existsSync(target);
         }
 
-        function cleanTempArtifacts() {
+        function collectTempTargets() {
             var candidates = [];
             if (!tempRoot || !fs.existsSync(tempRoot)) return [];
             var cacheRoot = path.join(tempRoot, 'cep_cache');
@@ -73,10 +79,7 @@
                         var cn = String(cacheNames[i]);
                         var cl = cn.toLowerCase();
                         if (cl.indexOf(bundleId) !== -1 || cl.indexOf('comfyui-ps-panel') !== -1) {
-                            var cacheTarget = path.join(cacheRoot, cn);
-                            candidates.push(cacheTarget);
-                            // 当前 CEP 进程会占用缓存文件，不记录逐个锁文件报错，留给延迟清理
-                            removeTreeSafe(cacheTarget, []);
+                            candidates.push(path.join(cacheRoot, cn));
                         }
                     }
                 }
@@ -94,24 +97,34 @@
                     var full = path.join(tempRoot, tn);
                     if (tl.indexOf(bundleId) !== -1) {
                         candidates.push(full);
-                        removeTreeSafe(full, []);
                         continue;
                     }
                     if (tl === 'livepaint_capture.jpg') {
                         candidates.push(full);
-                        try { if (fs.statSync(full).isFile()) fs.unlinkSync(full); } catch (e1) {}
                         continue;
                     }
                     for (var k = 0; k < prefixes.length; k++) {
                         if (tl.indexOf(prefixes[k]) === 0) {
-                            candidates.push(full);
-                            try { if (fs.statSync(full).isFile()) fs.unlinkSync(full); } catch (e2) {}
+                            try { if (fs.statSync(full).isFile()) candidates.push(full); } catch (e1) {}
                             break;
                         }
                     }
                 }
             } catch (e3) {}
 
+            var existing = [];
+            for (var n = 0; n < candidates.length; n++) {
+                try { if (fs.existsSync(candidates[n])) existing.push(candidates[n]); } catch (e4) {}
+            }
+            return existing;
+        }
+
+        function cleanTempArtifacts() {
+            var candidates = collectTempTargets();
+            for (var i = 0; i < candidates.length; i++) {
+                // 当前 CEP 进程会占用缓存文件，不记录逐个锁文件报错，留给延迟清理
+                removeTreeSafe(candidates[i], []);
+            }
             var left = [];
             for (var n = 0; n < candidates.length; n++) {
                 try { if (fs.existsSync(candidates[n])) left.push(candidates[n]); } catch (e4) {}
@@ -119,59 +132,111 @@
             return left;
         }
 
-        function scheduleDeferredRemoval(targets, errors) {
+        function scheduleDeferredRemoval(targets, errors, waitPid, waitName) {
             if (!targets || !targets.length) return false;
             if (typeof env.deferLauncher === 'function') {
                 try {
-                    env.deferLauncher(targets);
+                    env.deferLauncher(targets, { waitPid: waitPid || 0, waitName: waitName || 'Photoshop.exe' });
                     return true;
                 } catch (e) {
                     errors.push('安排延迟清理失败：' + (e.message || e));
                     return false;
                 }
             }
-            if (!childProcess || typeof childProcess.spawn !== 'function') return false;
-            var script = [
-                "$ErrorActionPreference = 'SilentlyContinue'",
-                '$targets = @(' + targets.map(psQuote).join(', ') + ')',
-                'for ($i = 0; $i -lt 3600; $i++) {',
-                '  $left = $false',
-                '  foreach ($p in $targets) {',
-                '    if (Test-Path -LiteralPath $p) {',
-                '      try { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop } catch {}',
-                '      if (Test-Path -LiteralPath $p) { $left = $true }',
-                '    }',
-                '  }',
-                '  if (-not $left) { break }',
-                '  Start-Sleep -Seconds 2',
-                '}'
-            ].join('\r\n');
+            if (!childProcess || typeof childProcess.spawnSync !== 'function') return false;
+            var batchPath = path.join(tempRoot, 'comfyui-ps-panel-uninstall-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.cmd');
             try {
-                var encoded = Buffer.from(script, 'utf16le').toString('base64');
-                var child = childProcess.spawn('powershell.exe', [
-                    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-WindowStyle', 'Hidden', '-EncodedCommand', encoded
-                ], { detached: true, stdio: 'ignore', windowsHide: true });
-                if (child && typeof child.unref === 'function') child.unref();
-                return true;
-            } catch (e2) {
-                errors.push('启动延迟清理进程失败：' + (e2.message || e2));
+                if (!fs.existsSync(tempRoot)) fs.mkdirSync(tempRoot, { recursive: true });
+                var batchLines = ['@echo off', 'chcp 65001 >nul', 'setlocal'];
+                var waitPidNum = parseInt(waitPid, 10) || 0;
+                if (waitPidNum > 0) {
+                    var procName = /^[A-Za-z0-9_.-]+$/.test(String(waitName || 'Photoshop.exe')) ? String(waitName || 'Photoshop.exe') : 'Photoshop.exe';
+                    // 先等待 Photoshop 完全退出，再开始删除插件相关文件
+                    batchLines.push(':waitps');
+                    batchLines.push('tasklist /FI "PID eq ' + waitPidNum + '" /NH 2>nul | find /I "' + procName + '" >nul');
+                    batchLines.push('if errorlevel 1 goto :psgone');
+                    batchLines.push('ping -n 3 127.0.0.1 >nul');
+                    batchLines.push('goto :waitps');
+                    batchLines.push(':psgone');
+                    batchLines.push('ping -n 2 127.0.0.1 >nul');
+                }
+                var batchTargets = targets.map(function (t) {
+                    return '"' + String(t).replace(/%/g, '%%').replace(/"/g, '') + '"';
+                });
+                batchLines.push('for /L %%i in (1,1,21600) do (');
+                for (var i = 0; i < batchTargets.length; i++) {
+                    batchLines.push('  if exist ' + batchTargets[i] + ' rd /s /q ' + batchTargets[i] + ' >nul 2>&1');
+                    batchLines.push('  if exist ' + batchTargets[i] + ' del /f /q /s ' + batchTargets[i] + ' >nul 2>&1');
+                }
+                batchLines.push('  ' + batchTargets.map(function (q) { return 'if not exist ' + q; }).join(' ') + ' goto :done');
+                batchLines.push('  ping -n 3 127.0.0.1 >nul');
+                batchLines.push(')');
+                batchLines.push(':done');
+                batchLines.push('(goto) 2>nul & del /f /q "%~f0" >nul 2>&1');
+                fs.writeFileSync(batchPath, batchLines.join('\r\n') + '\r\n', 'utf8');
+            } catch (e0) {
+                errors.push('创建延迟清理脚本失败：' + (e0.message || e0));
                 return false;
             }
+
+            // 用 WMI 启动独立 cmd 进程（不在 Photoshop 进程树内，关闭 Photoshop 后仍会继续清理）
+            var wmicList = [];
+            try {
+                var sysRoot = (typeof process !== 'undefined' && process.env && process.env.SystemRoot) || 'C:\\Windows';
+                wmicList.push(path.join(sysRoot, 'System32', 'wbem', 'WMIC.exe'));
+            } catch (e1) {}
+            wmicList.push('wmic.exe');
+            var launched = false;
+            var lastErr = '';
+            for (var w = 0; w < wmicList.length && !launched; w++) {
+                try {
+                    var res = childProcess.spawnSync(wmicList[w], ['process', 'call', 'create', 'cmd.exe /c "' + batchPath + '"'], {
+                        encoding: 'utf8', windowsHide: true, timeout: 45000
+                    });
+                    var out = String((res && res.stdout) || '') + String((res && res.stderr) || '');
+                    if (res && !res.error && /ReturnValue\s*=\s*0\b/.test(out)) launched = true;
+                    else {
+                        lastErr = (res && res.error && res.error.message) || out || ('exit ' + (res && res.status));
+                        if (res && res.error && res.error.code === 'ETIMEDOUT') break;
+                    }
+                } catch (e2) {
+                    lastErr = e2.message || String(e2);
+                }
+            }
+            if (!launched) {
+                try { fs.unlinkSync(batchPath); } catch (e3) {}
+                errors.push('启动延迟清理进程失败：' + (lastErr || 'WMI 不可用'));
+                return false;
+            }
+            return true;
         }
 
         function removePluginFiles(opts) {
             opts = opts || {};
             var errors = [];
             var result = { errors: errors, deferred: false, leftovers: [], validExtension: false, validData: false };
-            var ext = opts.extensionDir ? path.resolve(String(opts.extensionDir)) : '';
-            var data = opts.dataDir ? path.resolve(String(opts.dataDir)) : '';
+            var ext = opts.extensionDir ? normalizePath(opts.extensionDir) : '';
+            var data = opts.dataDir ? normalizePath(opts.dataDir) : '';
 
             if (ext && isPluginDir(ext)) result.validExtension = true;
             else if (ext) errors.push('安全校验未通过，未删除安装目录：' + ext);
 
             if (data && isPluginDir(data)) result.validData = true;
             else if (data) errors.push('安全校验未通过，未删除数据目录：' + data);
+
+            if (opts.deferAll) {
+                // 先关闭 Photoshop，待其进程完全退出后再由后台批处理删除全部插件相关文件
+                var deferTargets = collectTempTargets();
+                if (result.validData && fs.existsSync(data)) deferTargets.push(data);
+                if (result.validExtension && fs.existsSync(ext)) deferTargets.push(ext);
+                result.leftovers = deferTargets;
+                if (deferTargets.length) {
+                    result.deferred = scheduleDeferredRemoval(deferTargets, errors, opts.waitPid, opts.waitName);
+                }
+                result.removedExtension = false;
+                result.removedData = false;
+                return result;
+            }
 
             var tempLeftovers = cleanTempArtifacts();
 
