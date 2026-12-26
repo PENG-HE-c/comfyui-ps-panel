@@ -6299,6 +6299,35 @@
             localStorage.setItem(AUTO_UPDATE_LAST_KEY, String(ts || Date.now()));
             if (window.__prefsFlush) window.__prefsFlush([AUTO_UPDATE_LAST_KEY]);
         } catch (e) {}
+        renderAutoUpdateNext();
+    }
+    function getAutoUpdateLast() {
+        try { return parseInt(localStorage.getItem(AUTO_UPDATE_LAST_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+    }
+    function formatAutoUpdateTime(ts) {
+        var d = new Date(ts);
+        var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+            ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    function renderAutoUpdateNext() {
+        var el = $('autoUpdateNextCheck');
+        if (!el) return;
+        if (!isAutoUpdateEnabled()) {
+            el.textContent = '下次检测时间：自动更新已关闭';
+            return;
+        }
+        if (window.__onlineUpdating) {
+            el.textContent = '下次检测时间：正在检测…';
+            return;
+        }
+        var last = getAutoUpdateLast();
+        var next = last > 0 ? last + AUTO_UPDATE_INTERVAL_MS : 0;
+        if (next > Date.now()) {
+            el.textContent = '下次检测时间：' + formatAutoUpdateTime(next);
+        } else {
+            el.textContent = '下次检测时间：下次打开插件时';
+        }
     }
     function onlineUpdateTargetDir() {
         var targetDir = '';
@@ -6312,9 +6341,11 @@
         var chk = $('autoUpdateChk');
         if (!chk) return;
         chk.checked = isAutoUpdateEnabled();
+        renderAutoUpdateNext();
         chk.onchange = function () {
             localStorage.setItem(AUTO_UPDATE_KEY, chk.checked ? '1' : '0');
             if (window.__prefsFlush) window.__prefsFlush([AUTO_UPDATE_KEY]);
+            renderAutoUpdateNext();
             diag('auto update toggled: ' + chk.checked);
         };
     })();
@@ -6334,6 +6365,7 @@
         btn.textContent = '在线更新中…';
         btn.style.opacity = '0.7';
         setOnlineUpdateStatus('正在检查网络与 GitHub 仓库连通状态…', '#f4c95d');
+        renderAutoUpdateNext();
         log('→ 正在检查网络与 GitHub 仓库连通状态…', 'info');
         diag('online update start, targetDir=' + targetDir);
         window.PanelUpdater.update({
@@ -6366,6 +6398,7 @@
         }).catch(function (e) {
             window.__onlineUpdating = false;
             resetOnlineUpdateButton();
+            renderAutoUpdateNext();
             var msg = (e && e.message) ? e.message : String(e);
             diag('online update failed: ' + msg + (e && e.details ? ' | ' + e.details.join(' | ') : ''));
             if (e && e.code === 'LOCAL') {
@@ -6393,6 +6426,7 @@
         if (!targetDir) return;
         var btn = $('btnOnlineUpdate');
         window.__onlineUpdating = true;
+        renderAutoUpdateNext();
         if (btn) {
             btn.disabled = true;
             btn.textContent = '自动更新中…';
@@ -6436,6 +6470,7 @@
         });
     }
     setTimeout(autoUpdateTick, 1500);
+    setInterval(renderAutoUpdateNext, 30000);
 
     // 主题切换
     function applyTheme(theme) {
