@@ -9398,6 +9398,7 @@
         if (!overlay || !btnOpen) return;
         var stepConfirm = $('uninstallStepConfirm');
         var stepCaptcha = $('uninstallStepCaptcha');
+        var stepClose = $('uninstallStepClose');
         var stepProgress = $('uninstallStepProgress');
         var stepResult = $('uninstallStepResult');
         var codeEl = $('uninstallCaptchaCode');
@@ -9410,7 +9411,7 @@
         var CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
         function showStep(name) {
-            var map = { confirm: stepConfirm, captcha: stepCaptcha, progress: stepProgress, result: stepResult };
+            var map = { confirm: stepConfirm, captcha: stepCaptcha, close: stepClose, progress: stepProgress, result: stepResult };
             Object.keys(map).forEach(function (k) {
                 if (map[k]) map[k].style.display = (k === name) ? '' : 'none';
             });
@@ -9535,7 +9536,7 @@
             var quitFailed = false;
             try {
                 if (window.PS && window.PS.evalScript) {
-                    window.PS.evalScript('app.quit();', function (res) {
+                    window.PS.evalScript('try { app.displayDialogs = DialogModes.ALL; } catch (e) {} app.quit();', function (res) {
                         var s = String(res || '');
                         if (s.indexOf('__error__') === 0) quitFailed = true;
                     });
@@ -9589,6 +9590,10 @@
                 return;
             }
             errorEl.textContent = '';
+            showStep('close');
+        });
+        $('btnUninstallCloseCancel').addEventListener('click', closeOverlay);
+        $('btnUninstallCloseConfirm').addEventListener('click', function () {
             runUninstall();
         });
         inputEl.addEventListener('input', function () {
