@@ -5556,32 +5556,109 @@
             var d = profDir();
             return d ? d + '/' + PROFILE_NAME : '';
         }
-        function readProfile() {
+        // profile.json 原子写入：先写 .tmp 再替换，避免写一半导致 JSON 损坏
+        function writeProfileAtomic(p) {
+            var path = profPath();
+            if (!path) return false;
+            var txt = JSON.stringify(p || {}, null, 2);
             try {
-                var t = window.PS.fsReadText(profPath());
-                if (t) {
-                    var o = JSON.parse(t);
-                    if (o && typeof o === 'object') return o;
+                var fs = require('fs');
+                var tmp = path + '.tmp';
+                fs.writeFileSync(tmp, txt, 'utf8');
+                try { fs.renameSync(tmp, path); }
+                catch (eRename) {
+                    try { fs.unlinkSync(path); } catch (eUnlink) {}
+                    fs.renameSync(tmp, path);
                 }
-            } catch (e) {}
-            return {};
+                return true;
+            } catch (eNode) {
+                try { return !!window.PS.fsWriteText(path, txt); } catch (ePs) { return false; }
+            }
         }
-        // 合并写入磁盘，并同步一份到 localStorage 作为兜底
-        function writeProfile(patch) {
-            var p = readProfile();
-            Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
-            var ok = false;
-            try { ok = window.PS.fsWriteText(profPath(), JSON.stringify(p, null, 2)); } catch (e) {}
+        // 读取磁盘上的 profile.json，返回状态：missing / corrupt / ok
+        function readProfileFromDisk() {
+            var path = profPath();
+            if (!path) return { exists: false, ok: false, data: null };
+            var text = '';
+            try { text = window.PS.fsReadText(path); } catch (e) {}
+            if (text === null || text === undefined || String(text).trim() === '') {
+                return { exists: false, ok: false, data: null };
+            }
+            try {
+                var o = JSON.parse(String(text));
+                if (o && typeof o === 'object' && !Array.isArray(o)) return { exists: true, ok: true, data: o };
+            } catch (e2) {}
+            return { exists: true, ok: false, data: null };
+        }
+        // 从 localStorage / prefs.json 备份字段中提取头像、标题、图像背景信息
+        function collectProfileFromSettings() {
+            var s = {};
+            try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
+            var p = {};
+            if (!s || typeof s !== 'object') return p;
+            if (s.panelTitle !== undefined) p.panelTitle = s.panelTitle;
+            if (s.avatarFile) {
+                p.avatarFile = s.avatarFile;
+                p.avatarIsVideo = !!s.avatarIsVideo;
+            }
+            if (s.themeBgFile) {
+                p.themeBgFile = s.themeBgFile;
+                p.themeBgMime = s.themeBgMime || '';
+                p.themeBgName = s.themeBgName || '';
+            }
+            return p;
+        }
+        // 把 profile 字段同步一份到 SETTINGS_KEY 并立即写入 prefs.json，供损坏时重建
+        function syncProfileToSettings(p) {
             try {
                 var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-                if (patch.panelTitle !== undefined) s.panelTitle = patch.panelTitle;
-                if (patch.avatarFile !== undefined) {
-                    s.avatarFile = patch.avatarFile;
-                    s.avatarIsVideo = !!patch.avatarIsVideo;
+                if (p && typeof p === 'object') {
+                    if (Object.prototype.hasOwnProperty.call(p, 'panelTitle')) s.panelTitle = p.panelTitle;
+                    if (Object.prototype.hasOwnProperty.call(p, 'avatarFile')) {
+                        s.avatarFile = p.avatarFile;
+                        s.avatarIsVideo = !!p.avatarIsVideo;
+                    }
+                    if (Object.prototype.hasOwnProperty.call(p, 'themeBgFile')) {
+                        s.themeBgFile = p.themeBgFile;
+                        s.themeBgMime = p.themeBgMime || '';
+                        s.themeBgName = p.themeBgName || '';
+                    }
                 }
                 delete s.avatarSrc;   // 不再把头像 base64 塞进 localStorage（会超限失效且易被清理）
                 localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-            } catch (e2) {}
+                if (window.__prefsFlush) window.__prefsFlush([SETTINGS_KEY]);
+            } catch (e) {}
+        }
+        // 读取 profile：文件损坏或缺失时自动从 prefs.json 字段重建；有效但缺少个别字段时补齐
+        function readProfile() {
+            var raw = readProfileFromDisk();
+            var fromSettings = collectProfileFromSettings();
+            if (raw.ok) {
+                var p = raw.data;
+                var filled = false;
+                Object.keys(fromSettings).forEach(function (k) {
+                    if (!Object.prototype.hasOwnProperty.call(p, k)) {
+                        p[k] = fromSettings[k];
+                        filled = true;
+                    }
+                });
+                if (filled) writeProfileAtomic(p);
+                return p;
+            }
+            if (Object.keys(fromSettings).length) {
+                writeProfileAtomic(fromSettings);
+                log(raw.exists ? '⚠ profile.json 已损坏，已从 prefs.json 自动重建' : '→ profile.json 缺失，已从 prefs.json 自动重建', raw.exists ? 'warn' : 'info');
+                return fromSettings;
+            }
+            return {};
+        }
+        // 合并写入磁盘（原子写入），并同步一份到 localStorage / prefs.json 作为兜底
+        function writeProfile(patch) {
+            var raw = readProfileFromDisk();
+            var p = raw.ok ? raw.data : collectProfileFromSettings();
+            Object.keys(patch).forEach(function (k) { p[k] = patch[k]; });
+            var ok = writeProfileAtomic(p);
+            syncProfileToSettings(p);
             return ok;
         }
         function mimeOf(ext, isVideo) {
@@ -5661,13 +5738,34 @@
 
         // 启动时恢复：磁盘 profile.json 优先，没有头像则迁移旧 localStorage
         var prof = readProfile();
+        if (Object.keys(prof).length) syncProfileToSettings(prof);
         if (prof.panelTitle) $('panelTitle').textContent = prof.panelTitle;
+        function applyAvatarFileByName(fname) {
+            if (!fname) return false;
+            var b64Saved = window.PS.fsReadB64(profDir() + '/' + fname);
+            if (!b64Saved) return false;
+            var extSaved = (fname.split('.').pop() || 'png').toLowerCase();
+            var isVid = /mp4|webm|mov|avi|mkv/i.test(extSaved) || (fname === prof.avatarFile && !!prof.avatarIsVideo);
+            applyAvatar('data:' + mimeOf(extSaved, isVid) + ';base64,' + b64Saved, isVid);
+            return true;
+        }
         var restored = false;
-        if (prof.avatarFile) {
-            var b64Saved = window.PS.fsReadB64(profDir() + '/' + prof.avatarFile);
-            if (b64Saved) {
-                var extSaved = (prof.avatarFile.split('.').pop() || 'png').toLowerCase();
-                applyAvatar('data:' + mimeOf(extSaved, !!prof.avatarIsVideo) + ';base64,' + b64Saved, !!prof.avatarIsVideo);
+        if (prof.avatarFile && applyAvatarFileByName(prof.avatarFile)) restored = true;
+        // 头像文件缺失兜底：扫描数据目录中其它 avatar.* 文件并修复 profile.json
+        if (!restored) {
+            var dFallback = profDir();
+            var foundAvatar = '';
+            if (dFallback && window.PS.fsAvailable && window.PS.fsAvailable()) {
+                for (var ai = 0; ai < AVATAR_EXTS.length; ai++) {
+                    var cand = 'avatar.' + AVATAR_EXTS[ai];
+                    if (cand === prof.avatarFile) continue;
+                    if (window.PS.fsReadB64(dFallback + '/' + cand)) { foundAvatar = cand; break; }
+                }
+            }
+            if (foundAvatar && applyAvatarFileByName(foundAvatar)) {
+                var feFound = foundAvatar.split('.').pop().toLowerCase();
+                writeProfile({ avatarFile: foundAvatar, avatarIsVideo: /mp4|webm|mov|avi|mkv/i.test(feFound) });
+                log('→ 头像文件缺失，已自动找回：' + foundAvatar, 'info');
                 restored = true;
             }
         }
@@ -7097,18 +7195,36 @@
         applyThemeBgDataUrl('', '');
         log('→ 已清除图像背景', 'info');
     };
-    // 启动时恢复面板图像背景（磁盘文件优先，其次 localStorage 兜底）
+    // 启动时恢复面板图像背景（磁盘文件优先，其次扫描同目录同名文件，最后 localStorage 兜底）
     (function initThemeBg() {
+        function applyBgFile(dir, fname, mime, name) {
+            if (!fname) return false;
+            var b64 = window.PS.fsReadB64(dir + '/' + fname);
+            if (!b64) return false;
+            var ext = String(fname).split('.').pop().toLowerCase();
+            applyThemeBgDataUrl('data:' + (mime || themeBgMimeOf(ext)) + ';base64,' + b64, name || fname);
+            return true;
+        }
         try {
             var store = window.__profileStore;
             if (store) {
-                var prof = store.read();
-                if (prof && prof.themeBgFile) {
-                    var b64 = window.PS.fsReadB64(store.dir() + '/' + prof.themeBgFile);
-                    if (b64) {
-                        var ext = String(prof.themeBgFile).split('.').pop().toLowerCase();
-                        var mime = prof.themeBgMime || themeBgMimeOf(ext);
-                        applyThemeBgDataUrl('data:' + mime + ';base64,' + b64, prof.themeBgName || prof.themeBgFile);
+                var dir = store.dir();
+                var prof = store.read() || {};
+                if (prof.themeBgFile && applyBgFile(dir, prof.themeBgFile, prof.themeBgMime, prof.themeBgName)) return;
+                // 背景文件缺失兜底：扫描数据目录中其它 theme-bg.* 文件并修复 profile.json
+                var foundExt = '';
+                if (dir && window.PS.fsAvailable && window.PS.fsAvailable()) {
+                    for (var ti = 0; ti < THEME_BG_EXTS.length; ti++) {
+                        var cand = 'theme-bg.' + THEME_BG_EXTS[ti];
+                        if (cand === prof.themeBgFile) continue;
+                        if (window.PS.fsReadB64(dir + '/' + cand)) { foundExt = THEME_BG_EXTS[ti]; break; }
+                    }
+                }
+                if (foundExt) {
+                    var foundName = 'theme-bg.' + foundExt;
+                    if (applyBgFile(dir, foundName, themeBgMimeOf(foundExt), prof.themeBgName || foundName)) {
+                        store.write({ themeBgFile: foundName, themeBgMime: themeBgMimeOf(foundExt), themeBgName: prof.themeBgName || foundName });
+                        log('→ 图像背景文件缺失，已自动找回：' + foundName, 'info');
                         return;
                     }
                 }
@@ -7116,7 +7232,28 @@
         } catch (e) {}
         try {
             var fb = localStorage.getItem('comfyui-theme-bg-data');
-            if (fb && /^data:image\//i.test(fb)) applyThemeBgDataUrl(fb, '背景图');
+            if (fb && /^data:image\//i.test(fb)) {
+                applyThemeBgDataUrl(fb, '背景图');
+                // 尝试把 localStorage 兜底图写回磁盘，避免以后清理缓存丢失
+                try {
+                    var store2 = window.__profileStore;
+                    var d2 = store2 ? store2.dir() : '';
+                    var m = /^data:image\/([a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(fb);
+                    if (d2 && m) {
+                        var me = m[1].toLowerCase();
+                        var extMap = { 'jpeg': 'jpg', 'svg+xml': 'svg' };
+                        var ext2 = extMap[me] || me.replace(/[^a-z0-9]/g, '');
+                        if (THEME_BG_EXTS.indexOf(ext2) >= 0 && window.PS.fsWriteB64(d2 + '/theme-bg.' + ext2, m[2])) {
+                            THEME_BG_EXTS.forEach(function (x) {
+                                if (x !== ext2) window.PS.fsRemove(d2 + '/theme-bg.' + x);
+                            });
+                            store2.write({ themeBgFile: 'theme-bg.' + ext2, themeBgMime: 'image/' + me, themeBgName: '背景图' });
+                            try { localStorage.removeItem('comfyui-theme-bg-data'); } catch (eRem) {}
+                            log('→ 已从本地缓存恢复图像背景到磁盘', 'info');
+                        }
+                    }
+                } catch (eRestore) {}
+            }
         } catch (e2) {}
     })();
 
