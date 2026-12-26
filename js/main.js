@@ -9459,6 +9459,45 @@
             showStep('captcha');
             setTimeout(function () { try { inputEl.focus(); } catch (e) {} }, 30);
         }
+        function cleanupCepDebugModeRegistry(extensionDir) {
+            var out = { deleted: 0, skipped: false, others: [], failed: false };
+            try {
+                var fsMod = require('fs');
+                var pathMod = require('path');
+                var cpMod = require('child_process');
+                var appData = process.env.APPDATA || '';
+                var extRoot = appData ? pathMod.join(appData, 'Adobe', 'CEP', 'extensions') : '';
+                var current = extensionDir ? pathMod.resolve(String(extensionDir)).toLowerCase() : '';
+                if (extRoot && fsMod.existsSync(extRoot)) {
+                    var names = fsMod.readdirSync(extRoot);
+                    for (var i = 0; i < names.length; i++) {
+                        var full = pathMod.join(extRoot, names[i]);
+                        try {
+                            if (current && pathMod.resolve(full).toLowerCase() === current) continue;
+                            if (!fsMod.statSync(full).isDirectory()) continue;
+                            if (fsMod.existsSync(pathMod.join(full, 'CSXS', 'manifest.xml'))) out.others.push(full);
+                        } catch (e1) {}
+                    }
+                }
+                // 还有其他 CEP 插件目录时保守跳过，避免影响其他开发版插件
+                if (out.others.length) {
+                    out.skipped = true;
+                    return out;
+                }
+                var regExe = pathMod.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+                for (var v = 6; v <= 14; v++) {
+                    try {
+                        cpMod.execFileSync(regExe, ['delete', 'HKCU\\Software\\Adobe\\CSXS.' + v, '/v', 'PlayerDebugMode', '/f'], {
+                            windowsHide: true, timeout: 5000, stdio: 'ignore'
+                        });
+                        out.deleted++;
+                    } catch (e2) {}
+                }
+            } catch (e3) {
+                out.failed = true;
+            }
+            return out;
+        }
         async function runUninstall() {
             showStep('progress');
             diag('uninstall start');
@@ -9503,6 +9542,15 @@
             }
             if (result.validData && !result.removedData) {
                 warnings.push('部分配置或缓存文件被占用，将在 Photoshop 退出后由系统清理。');
+            }
+            var regClean = cleanupCepDebugModeRegistry(extensionDir);
+            if (regClean.skipped) {
+                log('→ 检测到其他 CEP 扩展，保留 PlayerDebugMode 注册表');
+                warnings.push('检测到其他 CEP 扩展，已保留 CEP 调试模式注册表设置。');
+            } else if (regClean.deleted > 0) {
+                log('→ 已清理 PlayerDebugMode 注册表（' + regClean.deleted + ' 项）');
+            } else if (regClean.failed) {
+                warnings.push('未能清理 CEP 调试模式注册表，请手动检查 HKCU\\Software\\Adobe\\CSXS.6~14。');
             }
             log('→ 插件文件已清理，正在关闭 Photoshop');
             var quitRequested = false;
