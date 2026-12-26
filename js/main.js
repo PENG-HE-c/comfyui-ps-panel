@@ -5958,14 +5958,14 @@
         if (!visible) return PANEL_MIN_HEIGHT_HIDDEN;
         try {
             var body = document.body;
-            var topbar = document.querySelector('.topbar');
+            var topPatch = document.querySelector('.top-patch') || document.querySelector('.topbar');
             var tabbar = document.querySelector('.tab-bar');
             var footer = document.querySelector('.footer');
-            if (!body || !topbar || !tabbar || !footer) return PANEL_MIN_HEIGHT_HIDDEN;
+            if (!body || !topPatch || !tabbar || !footer) return PANEL_MIN_HEIGHT_HIDDEN;
             var bodyCS = window.getComputedStyle(body);
             var tabCS = window.getComputedStyle(tabbar);
             var footerCS = window.getComputedStyle(footer);
-            var topPatchH = tabbar.getBoundingClientRect().bottom - topbar.getBoundingClientRect().top;
+            var topPatchH = tabbar.getBoundingClientRect().bottom - topPatch.getBoundingClientRect().top;
             var footerH = footer.getBoundingClientRect().height;
             var padV = (parseFloat(bodyCS.paddingTop) || 0) + (parseFloat(bodyCS.paddingBottom) || 0);
             var tabGap = parseFloat(tabCS.marginBottom) || 0;
@@ -6489,7 +6489,7 @@
                     var style = document.createElement('style');
                     style.id = 'dynamic-theme-style';
                     style.textContent = `
-                        .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
+                        .top-patch, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
             #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
@@ -6640,7 +6640,7 @@
         var style = document.createElement('style');
         style.id = 'dynamic-theme-style';
         style.textContent = `
-            .topbar, .monitor-bar, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
+            .top-patch, .card, .config-card, .footer { background: ${t.panel} !important; border-color: ${t.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${t.border} !important; }
             #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${t.border} !important; }
             .card label, .config-card label { color: ${t.textDim} !important; }
@@ -6801,7 +6801,7 @@
         var style = document.createElement('style');
         style.id = 'dynamic-theme-style';
         style.textContent = `
-            .topbar, .monitor-bar, .card, .config-card, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
+            .top-patch, .card, .config-card, .footer { background: ${customColors.panel} !important; border-color: ${customColors.border} !important; border-radius: 10px !important; }
             .config-card > .config-block:not(:first-child) { border-top-color: ${customColors.border} !important; }
             #customThemePicker, #themeBgPicker, #lockColorPicker, #fontPicker, #psScriptPicker, #updateArea { border-top-color: ${customColors.border} !important; }
             .card label, .config-card label { color: ${customColors.textDim} !important; }
@@ -6969,8 +6969,7 @@
         var rgb = themeHexToRgb(currentThemeColors && currentThemeColors.panel);
         var tint = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.45)';
         var css = ''
-            + 'body.theme-bg-on .topbar,\n'
-            + 'body.theme-bg-on .monitor-bar,\n'
+            + 'body.theme-bg-on .top-patch,\n'
             + 'body.theme-bg-on .config-card,\n'
             + 'body.theme-bg-on .footer {\n'
             + '  background-image: linear-gradient(' + tint + ', ' + tint + '), url("' + themeBgDataUrl + '") !important;\n'

@@ -88,29 +88,37 @@ body {
 .config-card > .config-block:not(:first-child) { border-top: 1px solid #4a4a5a; padding-top: 14px; margin-top: 14px; }
 .config-divider { display: none; }
 .config-card .hint { margin: 14px 0 0; font-size: 10px; color: #888; }
-/* 顶部导航条：与插件面板卡片同色系，视觉统一 */
+/* 顶部圆角贴片：标题区与硬件监测区合并为同一张卡片 */
+.top-patch {
+  flex: none;
+  background: linear-gradient(180deg, #2e2e3c 0%, #282833 100%);
+  border: 1px solid #3a3a48;
+  border-radius: 8px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.04) inset;
+  margin-bottom: 8px;
+}
 .topbar {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: linear-gradient(180deg, #2e2e3c 0%, #282833 100%);
-  border: 1px solid #3a3a48;
-  border-radius: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   padding: 10px 12px;
-  box-shadow: 0 1px 0 rgba(255,255,255,.04) inset;
-  margin-bottom: 6px;
+  box-shadow: none;
+  margin-bottom: 0;
 }
 .monitor-bar {
   flex: none;
   display: flex;
   gap: 4px;
   padding: 10px 6px;
-  background: #22222c;
-  border: 1px solid #333340;
-  border-radius: 6px;
-  margin-bottom: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  margin-bottom: 0;
   align-items: flex-start;
   justify-content: space-around;
 }
