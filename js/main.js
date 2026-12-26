@@ -1227,11 +1227,20 @@
             });
         }
         // API 设置自动保存
-        ['apiPlatform', 'apiUrl', 'apiKey', 'apiModel', 'apiImportMode', 'apiAutoCapture'].forEach(function (id) {
+        if ($('apiPlatform')) {
+            $('apiPlatform').addEventListener('change', saveSettings);
+            $('apiPlatform').addEventListener('input', saveSettings);
+        }
+        ['apiUrl', 'apiKey', 'apiModel', 'apiImportMode', 'apiAutoCapture'].forEach(function (id) {
             var el = $(id);
             if (!el) return;
-            el.addEventListener('change', saveSettings);
-            el.addEventListener('input', saveSettings);
+            var persistApiForm = function () {
+                saveSettings();
+                // 同步写入当前平台配置并立即落盘，避免只改表单未点“保存配置”导致丢失
+                if (window.__apiSyncCurrentForm) window.__apiSyncCurrentForm();
+            };
+            el.addEventListener('change', persistApiForm);
+            el.addEventListener('input', persistApiForm);
         });
             }
 
@@ -7656,6 +7665,76 @@
     (function () {
         var apiImgs = []; // [{type: 'layer'|'selection'|'file'|'video', src: b64或文件路径, name: '...'}]
         var apiPlatforms = []; // [{id, name, url, key, model, type}]
+        var API_BACKUP_FILE = 'api-configs.json';
+
+        // API 配置独立备份：写入 %APPDATA%\comfyui-ps-panel\api-configs.json
+        // 与 localStorage、prefs.json 双重隔离，插件更新/清理缓存/偏好文件损坏时可恢复
+        function apiBackupPath() {
+            try {
+                if (window.PS && typeof window.PS.dataDir === 'function') {
+                    return String(window.PS.dataDir()).replace(/[\/]+$/, '') + '/' + API_BACKUP_FILE;
+                }
+            } catch (e) {}
+            return '';
+        }
+        function collectApiSettings(s) {
+            var out = {};
+            if (!s || typeof s !== 'object') return out;
+            Object.keys(s).forEach(function (k) {
+                if (k === 'apiPlatforms' || k === 'lastApiPlatform' || k.indexOf('api') === 0 || k.indexOf('modelList_') === 0) {
+                    out[k] = s[k];
+                }
+            });
+            return out;
+        }
+        function writeApiBackup() {
+            try {
+                var p = apiBackupPath();
+                if (!p) return false;
+                var s = {};
+                try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
+                var payload = { version: 1, updatedAt: Date.now(), settings: collectApiSettings(s) };
+                var txt = JSON.stringify(payload, null, 2);
+                try {
+                    var fs = require('fs');
+                    var tmp = p + '.tmp';
+                    fs.writeFileSync(tmp, txt, 'utf8');
+                    try { fs.renameSync(tmp, p); }
+                    catch (eRename) {
+                        try { fs.unlinkSync(p); } catch (eUnlink) {}
+                        fs.renameSync(tmp, p);
+                    }
+                    return true;
+                } catch (eNode) {
+                    if (window.PS && typeof window.PS.fsWriteText === 'function') return !!window.PS.fsWriteText(p, txt);
+                }
+            } catch (e) {}
+            return false;
+        }
+        function readApiBackup() {
+            try {
+                var p = apiBackupPath();
+                if (!p) return null;
+                var txt = '';
+                if (window.PS && typeof window.PS.fsReadText === 'function') txt = window.PS.fsReadText(p);
+                if (!txt) {
+                    try { txt = require('fs').readFileSync(p, 'utf8'); } catch (e1) {}
+                }
+                if (!txt) return null;
+                var obj = JSON.parse(txt);
+                if (obj && obj.settings && typeof obj.settings === 'object') return obj.settings;
+            } catch (e) {}
+            return null;
+        }
+        function flushApiPrefs() {
+            try { if (window.__prefsFlush) window.__prefsFlush([SETTINGS_KEY]); } catch (e) {}
+            writeApiBackup();
+        }
+        function persistApiSettings(s) {
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(s || {}));
+            flushApiPrefs();
+        }
+        window.__apiBackupSync = writeApiBackup;
 
         // 默认平台
         var defaultPlatforms = [
@@ -7666,20 +7745,32 @@
 
         // 加载平台列表
         function loadPlatforms() {
-            try {
-                var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-                apiPlatforms = s.apiPlatforms || defaultPlatforms;
-                // 兼容清理旧版本保存的心宝平台
-                var beforeFilter = apiPlatforms.length;
-                apiPlatforms = apiPlatforms.filter(function(p) { return p.id !== 'xinbao'; });
-                if (apiPlatforms.length !== beforeFilter) savePlatforms();
-            } catch (e) {
-                apiPlatforms = defaultPlatforms.slice();
+            var s = {};
+            try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
+            // 独立备份优先恢复 API 配置
+            var backup = readApiBackup();
+            var restoredFromBackup = false;
+            if (backup) {
+                var hadLocalApi = Array.isArray(s.apiPlatforms) && s.apiPlatforms.length > 0;
+                Object.keys(backup).forEach(function (k) { s[k] = backup[k]; });
+                restoredFromBackup = !hadLocalApi &&
+                    Array.isArray(backup.apiPlatforms) && backup.apiPlatforms.length > 0 &&
+                    backup.apiPlatforms.some(function (p) { return p && (p.key || p.url); });
+                try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch (eStore) {}
+            }
+            apiPlatforms = Array.isArray(s.apiPlatforms) ? s.apiPlatforms : defaultPlatforms;
+            // 兼容清理旧版本保存的心宝平台
+            var beforeFilter = apiPlatforms.length;
+            apiPlatforms = apiPlatforms.filter(function(p) { return p.id !== 'xinbao'; });
+            if (apiPlatforms.length !== beforeFilter) savePlatforms();
+            else if (!backup) writeApiBackup();
+            if (restoredFromBackup) {
+                log('✓ 已从磁盘备份恢复 API 接口配置', 'ok');
+                flushApiPrefs();
             }
             renderPlatformList();
             // 恢复上次选择的平台，或自动选中第一个
             try {
-                var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                 if (s.lastApiPlatform && apiPlatforms.find(function(p) { return p.id === s.lastApiPlatform; })) {
                     $('apiPlatform').value = s.lastApiPlatform;
                 } else if (apiPlatforms.length > 0) {
@@ -7709,9 +7800,17 @@
             try {
                 var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                 s.apiPlatforms = apiPlatforms;
-                localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+                persistApiSettings(s);
             } catch (e) {}
         }
+        window.__apiSyncCurrentForm = function () {
+            try {
+                var id = $('apiPlatform') ? $('apiPlatform').value : '';
+                if (!id) return;
+                saveFormToPlatform(id);
+                savePlatforms();
+            } catch (e) {}
+        };
 
         // 加载选中平台的配置到表单
         function loadPlatformToForm(id) {
@@ -7802,7 +7901,7 @@
             try {
                 var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                 s.lastApiPlatform = this.value;
-                localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+                persistApiSettings(s);
             } catch (e) {}
         };
 
@@ -7830,7 +7929,7 @@
             try {
                 var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                 s.lastApiPlatform = newId;
-                localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+                persistApiSettings(s);
             } catch (e) {}
             log('→ 已添加新平台', 'info');
         };
@@ -7924,7 +8023,7 @@
                 try {
                     var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
                     s['modelList_' + id] = imageModels;
-                    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+                    persistApiSettings(s);
                 } catch (e) {}
                 // 如果当前有手动输入的模型，恢复它
                 if ($('apiModelManual').value) {

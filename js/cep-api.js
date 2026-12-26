@@ -165,7 +165,21 @@
         } catch (e) { return {}; }
     }
     function kvSave(obj) {
-        try { return fsWriteText(kvPath(), JSON.stringify(obj || {})); } catch (e) { return false; }
+        try {
+            var text = JSON.stringify(obj || {});
+            var p = kvPath();
+            var tmp = p + '.tmp';
+            if (fsWriteText(tmp, text)) {
+                try {
+                    require('fs').renameSync(tmp, p);
+                    return true;
+                } catch (eRename) {
+                    try { require('fs').unlinkSync(p); } catch (eUnlink) {}
+                    try { require('fs').renameSync(tmp, p); return true; } catch (eRename2) {}
+                }
+            }
+            return fsWriteText(p, text);
+        } catch (e) { return false; }
     }
 
     // 递归列出目录（含子目录）下 afterTs(毫秒) 之后修改的图片文件（按修改时间倒序），失败返回 []
