@@ -10,7 +10,7 @@
     try { DIAG_FILE = require('path').join(process.env.APPDATA || '', 'comfyui-ps-panel', 'diag.log'); } catch (e) {}
     function diag(msg) {
         try {
-            if (!DIAG_FILE) return;
+            if (window.__diagDisabled || !DIAG_FILE) return;
             var fs = require('fs');
             var dir = require('path').dirname(DIAG_FILE);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -53,8 +53,10 @@
         } catch (eSeed) {}
 
         var dirty = {}, timer = null;
+        var persistDisabled = false;
         function doFlush() {
             if (timer) { clearTimeout(timer); timer = null; }
+            if (persistDisabled) { dirty = {}; return; }
             var keys = Object.keys(dirty);
             dirty = {};
             keys.forEach(function (k) {
@@ -65,14 +67,22 @@
             try { if (window.PS && window.PS.kvSave) window.PS.kvSave(cache); } catch (e) {}
         }
         function schedule(k) {
+            if (persistDisabled) return;
             dirty[String(k)] = 1;
             if (timer) return;
             timer = setTimeout(function () { timer = null; doFlush(); }, 250);
         }
         // 供关键设置（主题/字体等）立即落盘
         window.__prefsFlush = function (extraKeys) {
+            if (persistDisabled) return;
             if (extraKeys && extraKeys.forEach) extraKeys.forEach(function (k) { dirty[k] = 1; });
             doFlush();
+        };
+        // 完整卸载前停止落盘，避免删除目录后又被页面写回 prefs.json
+        window.__prefsDisable = function () {
+            persistDisabled = true;
+            dirty = {};
+            if (timer) { clearTimeout(timer); timer = null; }
         };
         // 拦截所有 localStorage 写入/删除，自动镜像到磁盘
         try {
@@ -9301,6 +9311,21 @@
             return null;
         }
 
+        // 完整卸载：先停轮询/心跳并清理计划任务与 LibreHardwareMonitor 进程，再删除数据目录
+        window.__uninstallCpuSensor = async function () {
+            var hadComponent = cpuTempEnabled || fs.existsSync(lhmDir());
+            cpuPanelActive = false;
+            stopCpuTempPolling();
+            stopCpuHeartbeat(true);
+            setCpuTempEnabled(false, false);
+            if (!hadComponent) return true;
+            try {
+                return !!(await disableCpuSensorComponent());
+            } catch (e) {
+                return false;
+            }
+        };
+
         (function initCpuTemp() {
             updateCpuTempButton();
             var saved = false;
@@ -9366,6 +9391,177 @@
             }, 540);
         }, true);
     })();
+    // ---------- 完整卸载插件（安全提醒确认 + 随机验证码校验） ----------
+    (function initUninstallPlugin() {
+        var overlay = $('uninstallOverlay');
+        var btnOpen = $('btnUninstallPlugin');
+        if (!overlay || !btnOpen) return;
+        var stepConfirm = $('uninstallStepConfirm');
+        var stepCaptcha = $('uninstallStepCaptcha');
+        var stepProgress = $('uninstallStepProgress');
+        var stepResult = $('uninstallStepResult');
+        var codeEl = $('uninstallCaptchaCode');
+        var inputEl = $('uninstallCaptchaInput');
+        var errorEl = $('uninstallCaptchaError');
+        var resultTitle = $('uninstallResultTitle');
+        var resultDesc = $('uninstallResultDesc');
+        var resultDetail = $('uninstallResultDetail');
+        var currentCode = '';
+        var CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+        function showStep(name) {
+            var map = { confirm: stepConfirm, captcha: stepCaptcha, progress: stepProgress, result: stepResult };
+            Object.keys(map).forEach(function (k) {
+                if (map[k]) map[k].style.display = (k === name) ? '' : 'none';
+            });
+        }
+        function openOverlay() {
+            overlay.style.display = 'flex';
+            overlay.setAttribute('aria-hidden', 'false');
+        }
+        function closeOverlay() {
+            overlay.style.display = 'none';
+            overlay.setAttribute('aria-hidden', 'true');
+            currentCode = '';
+            if (inputEl) inputEl.value = '';
+            if (errorEl) errorEl.textContent = '';
+        }
+        function showResult(ok, desc, detail) {
+            resultTitle.textContent = ok ? '✅ 卸载完成' : '⚠️ 无法完成卸载';
+            resultDesc.textContent = desc || '';
+            resultDetail.textContent = detail || '';
+            resultDetail.style.display = detail ? '' : 'none';
+            showStep('result');
+            openOverlay();
+        }
+        function generateCode() {
+            var code = '';
+            try {
+                var arr = new Uint32Array(5);
+                var c = window.crypto || window.msCrypto;
+                if (c && c.getRandomValues) c.getRandomValues(arr);
+                else for (var i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 0xffffffff);
+                for (var j = 0; j < 5; j++) code += CAPTCHA_CHARS.charAt(arr[j] % CAPTCHA_CHARS.length);
+            } catch (e) {
+                for (var k = 0; k < 5; k++) code += CAPTCHA_CHARS.charAt(Math.floor(Math.random() * CAPTCHA_CHARS.length));
+            }
+            return code || '7X9K2';
+        }
+        function isBusy() {
+            return !!(taskBusy || liveSyncTimer || state.promptId || state.apiAbortController);
+        }
+        function prepareCaptcha() {
+            currentCode = generateCode();
+            codeEl.textContent = currentCode;
+            inputEl.value = '';
+            errorEl.textContent = '';
+            showStep('captcha');
+            setTimeout(function () { try { inputEl.focus(); } catch (e) {} }, 30);
+        }
+        async function runUninstall() {
+            showStep('progress');
+            diag('uninstall start');
+            log('→ 开始完整卸载插件');
+            if (window.__prefsDisable) window.__prefsDisable();
+            window.__diagDisabled = true;
+            var warnings = [];
+            var cpuCleaned = true;
+            try {
+                if (window.__uninstallCpuSensor) cpuCleaned = await window.__uninstallCpuSensor();
+            } catch (e) { cpuCleaned = false; }
+            if (!cpuCleaned) {
+                warnings.push('LibreHardwareMonitor 后台组件未能完全停止（可能取消了管理员授权）；请退出托盘中的 LibreHardwareMonitor 并确认相关文件已清理。');
+            }
+            try { localStorage.clear(); } catch (e) {}
+            try { sessionStorage.clear(); } catch (e) {}
+            var extensionDir = '';
+            var dataDir = '';
+            try { extensionDir = (window.PS && window.PS.extensionPath) ? window.PS.extensionPath() : ''; } catch (e) {}
+            try { dataDir = (window.PS && window.PS.dataDir) ? window.PS.dataDir() : ''; } catch (e) {}
+            var result = { errors: [], deferred: false, removedExtension: false, removedData: false };
+            try {
+                if (!window.ComfyUninstaller || !window.ComfyUninstaller.create) throw new Error('卸载模块未加载');
+                var uninstaller = window.ComfyUninstaller.create();
+                var r = uninstaller.removePluginFiles({ extensionDir: extensionDir, dataDir: dataDir });
+                if (r) result = r;
+            } catch (e2) {
+                result.errors.push('卸载执行异常：' + (e2.message || e2));
+            }
+            var errors = result.errors || [];
+            if (result.removedExtension && result.removedData && !result.deferred && !warnings.length && !errors.length) {
+                log('✓ 插件已完整卸载', 'ok');
+                showResult(true, '插件已完整卸载，请关闭此面板并重启 Photoshop。', '');
+                return;
+            }
+            if (result.removedExtension || result.removedData || result.deferred) {
+                var detail = [];
+                if (warnings.length) detail.push(warnings.join('\n'));
+                if (errors.length) detail.push('部分项目未能立即删除：\n' + errors.slice(0, 4).join('\n'));
+                var desc = result.deferred
+                    ? '插件已完成卸载；部分文件正被 Photoshop 占用，关闭 Photoshop 后会自动彻底删除。'
+                    : '插件已完成卸载，请关闭此面板并重启 Photoshop。';
+                log('⚠ 插件卸载完成（部分清理项需重试）', 'warn');
+                showResult(true, desc, detail.join('\n'));
+                return;
+            }
+            log('✗ 插件卸载失败', 'err');
+            showResult(false, '卸载未完成，请确认文件访问权限后重试。', errors.slice(0, 6).join('\n'));
+        }
+
+        btnOpen.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            try { closeSettingsSidebars(); } catch (e) {}
+            var dd = $('settingsDropdown');
+            if (dd) dd.style.display = 'none';
+            if (isBusy()) {
+                showResult(false, '当前有任务正在运行，请先停止任务或实时联动后再卸载插件。', '');
+                return;
+            }
+            currentCode = '';
+            inputEl.value = '';
+            errorEl.textContent = '';
+            showStep('confirm');
+            openOverlay();
+        });
+        $('btnUninstallCancel').addEventListener('click', closeOverlay);
+        $('btnUninstallConfirm').addEventListener('click', function () {
+            if (isBusy()) {
+                showResult(false, '当前有任务正在运行，请先停止任务或实时联动后再卸载插件。', '');
+                return;
+            }
+            prepareCaptcha();
+        });
+        $('btnUninstallCaptchaCancel').addEventListener('click', closeOverlay);
+        $('btnUninstallCaptchaConfirm').addEventListener('click', function () {
+            var val = (inputEl.value || '').trim().toUpperCase();
+            if (!val || val !== currentCode) {
+                errorEl.textContent = val ? '验证码错误，请重新输入。' : '请输入验证码。';
+                try { inputEl.focus(); } catch (e) {}
+                return;
+            }
+            errorEl.textContent = '';
+            runUninstall();
+        });
+        inputEl.addEventListener('input', function () {
+            inputEl.value = (inputEl.value || '').toUpperCase();
+            if (errorEl.textContent) errorEl.textContent = '';
+        });
+        inputEl.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                $('btnUninstallCaptchaConfirm').click();
+            }
+        });
+        $('btnUninstallResultClose').addEventListener('click', closeOverlay);
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay && stepConfirm.style.display !== 'none') closeOverlay();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && overlay.style.display !== 'none' && stepProgress.style.display === 'none') closeOverlay();
+        });
+    })();
+
     applyComplexSettings();
     initMaskBrush();
     setBusy(false);

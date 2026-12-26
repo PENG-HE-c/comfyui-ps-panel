@@ -648,3 +648,103 @@ input[type="color"]::-webkit-color-swatch {
 }
 .ps-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .ps-toast.err { background: #c0392b; }
+
+/* ---------- 完整卸载插件确认弹窗 ---------- */
+.uninstall-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .58);
+  box-sizing: border-box;
+}
+.uninstall-dialog {
+  width: 100%;
+  max-width: 320px;
+  padding: 18px 16px 14px;
+  border-radius: 12px;
+  background: var(--theme-bg, #24242e);
+  border: 1px solid var(--theme-border, #3a3a4a);
+  color: var(--theme-text, #e6e6eb);
+  box-sizing: border-box;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .55);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.uninstall-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: var(--theme-text, #fff);
+}
+.uninstall-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--theme-text, #e6e6eb);
+  word-break: break-word;
+}
+.uninstall-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--theme-muted, #9a9aa8);
+}
+.uninstall-detail {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--theme-muted, #9a9aa8);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.uninstall-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.uninstall-actions .btn.small {
+  margin-top: 0;
+  min-width: 72px;
+  padding: 6px 12px;
+}
+.uninstall-captcha-code {
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #15151c;
+  border: 1px dashed var(--lock-color, #4a7dff);
+  color: #fff;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 7px;
+  text-align: center;
+  user-select: none;
+}
+.uninstall-captcha-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--theme-border, #3a3a4a);
+  background: #1a1a22;
+  color: #fff;
+  font-size: 14px;
+  letter-spacing: 3px;
+  text-align: center;
+  outline: none;
+}
+.uninstall-captcha-input:focus { border-color: var(--lock-color, #4a7dff); }
+.uninstall-error {
+  min-height: 16px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: #f48771;
+  text-align: left;
+}
+#btnUninstallResultClose { min-width: 72px; }
