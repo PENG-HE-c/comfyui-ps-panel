@@ -9493,15 +9493,18 @@
                 showResult(true, '插件已完整卸载，请关闭此面板并重启 Photoshop。', '');
                 return;
             }
-            if (result.removedExtension || result.removedData || result.deferred) {
+            if (result.deferred) {
+                // 被 Photoshop / CEP 占用的安装目录与运行时缓存已加入延迟清理队列，不向用户展示 EBUSY/EPERM 技术报错
+                log('⚠ 插件卸载完成（关闭 Photoshop 后自动清理占用文件）', 'warn');
+                showResult(true, '插件已完成卸载；部分文件（安装目录/运行时缓存）正被 Photoshop 占用，关闭 Photoshop 后会自动彻底删除。', warnings.join('\n'));
+                return;
+            }
+            if (result.removedExtension || result.removedData) {
                 var detail = [];
                 if (warnings.length) detail.push(warnings.join('\n'));
                 if (errors.length) detail.push('部分项目未能立即删除：\n' + errors.slice(0, 4).join('\n'));
-                var desc = result.deferred
-                    ? '插件已完成卸载；部分文件正被 Photoshop 占用，关闭 Photoshop 后会自动彻底删除。'
-                    : '插件已完成卸载，请关闭此面板并重启 Photoshop。';
                 log('⚠ 插件卸载完成（部分清理项需重试）', 'warn');
-                showResult(true, desc, detail.join('\n'));
+                showResult(true, '插件已完成卸载，请关闭此面板并重启 Photoshop。', detail.join('\n'));
                 return;
             }
             log('✗ 插件卸载失败', 'err');

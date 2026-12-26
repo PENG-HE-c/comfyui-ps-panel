@@ -62,8 +62,9 @@
             return !fs.existsSync(target);
         }
 
-        function cleanTempArtifacts(errors) {
-            if (!tempRoot || !fs.existsSync(tempRoot)) return;
+        function cleanTempArtifacts() {
+            var candidates = [];
+            if (!tempRoot || !fs.existsSync(tempRoot)) return [];
             var cacheRoot = path.join(tempRoot, 'cep_cache');
             try {
                 if (fs.existsSync(cacheRoot) && fs.statSync(cacheRoot).isDirectory()) {
@@ -72,7 +73,10 @@
                         var cn = String(cacheNames[i]);
                         var cl = cn.toLowerCase();
                         if (cl.indexOf(bundleId) !== -1 || cl.indexOf('comfyui-ps-panel') !== -1) {
-                            removeTreeSafe(path.join(cacheRoot, cn), errors);
+                            var cacheTarget = path.join(cacheRoot, cn);
+                            candidates.push(cacheTarget);
+                            // 当前 CEP 进程会占用缓存文件，不记录逐个锁文件报错，留给延迟清理
+                            removeTreeSafe(cacheTarget, []);
                         }
                     }
                 }
@@ -89,21 +93,30 @@
                     var tl = tn.toLowerCase();
                     var full = path.join(tempRoot, tn);
                     if (tl.indexOf(bundleId) !== -1) {
-                        removeTreeSafe(full, errors);
+                        candidates.push(full);
+                        removeTreeSafe(full, []);
                         continue;
                     }
                     if (tl === 'livepaint_capture.jpg') {
+                        candidates.push(full);
                         try { if (fs.statSync(full).isFile()) fs.unlinkSync(full); } catch (e1) {}
                         continue;
                     }
                     for (var k = 0; k < prefixes.length; k++) {
                         if (tl.indexOf(prefixes[k]) === 0) {
+                            candidates.push(full);
                             try { if (fs.statSync(full).isFile()) fs.unlinkSync(full); } catch (e2) {}
                             break;
                         }
                     }
                 }
             } catch (e3) {}
+
+            var left = [];
+            for (var n = 0; n < candidates.length; n++) {
+                try { if (fs.existsSync(candidates[n])) left.push(candidates[n]); } catch (e4) {}
+            }
+            return left;
         }
 
         function scheduleDeferredRemoval(targets, errors) {
@@ -160,12 +173,12 @@
             if (data && isPluginDir(data)) result.validData = true;
             else if (data) errors.push('安全校验未通过，未删除数据目录：' + data);
 
-            cleanTempArtifacts(errors);
+            var tempLeftovers = cleanTempArtifacts();
 
             if (result.validData) removeTreeSafe(data, errors);
             if (result.validExtension) removeTreeSafe(ext, errors);
 
-            var leftovers = [];
+            var leftovers = tempLeftovers.slice();
             if (result.validData && fs.existsSync(data)) leftovers.push(data);
             if (result.validExtension && fs.existsSync(ext)) leftovers.push(ext);
             result.leftovers = leftovers;
