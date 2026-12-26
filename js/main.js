@@ -6521,7 +6521,7 @@
                         .footer .log { background: ${t.logBg} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
                         .tab-bar { background: ${t.bg} !important; border-color: ${t.border} !important; }
                         .tab-btn { color: ${t.textDim} !important; }
-                        .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
+                        .tab-btn.active { color: var(--lock-color, #4a7dff) !important; }
                         #comfyStatus.disconnected { color: #e74c3c !important; }
                         .ok { color: #4CAF50 !important; }
                         .err { color: #e74c3c !important; }
@@ -6672,7 +6672,7 @@
             .footer .log { background: ${t.logBg} !important; color: ${t.text} !important; border-color: ${t.border} !important; }
             .tab-bar { background: ${t.bg} !important; border-color: ${t.border} !important; }
             .tab-btn { color: ${t.textDim} !important; }
-            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
+            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; }
             #comfyStatus.disconnected { color: #e74c3c !important; }
             .ok { color: #4CAF50 !important; }
             .err { color: #e74c3c !important; }
@@ -6833,7 +6833,7 @@
             .footer .log { background: ${customColors.logBg} !important; color: ${customColors.text} !important; border-color: ${customColors.border} !important; }
             .tab-bar { background: ${customColors.bg} !important; border-color: ${customColors.border} !important; }
             .tab-btn { color: ${customColors.textDim} !important; }
-            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; border-bottom-color: var(--lock-color, #4a7dff) !important; }
+            .tab-btn.active { color: var(--lock-color, #4a7dff) !important; }
             #comfyStatus.disconnected { color: #e74c3c !important; }
             .ok { color: #4CAF50 !important; }
             .err { color: #e74c3c !important; }
