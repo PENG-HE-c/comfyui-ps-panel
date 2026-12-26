@@ -9435,44 +9435,6 @@
             showStep('result');
             openOverlay();
         }
-        function findPhotoshopPid() {
-            try {
-                var cp = require('child_process');
-                if (cp && typeof cp.execFileSync === 'function') {
-                    var out = cp.execFileSync('wmic.exe', ['process', 'get', 'ProcessId,ParentProcessId,Name', '/format:csv'], { encoding: 'utf8', windowsHide: true, timeout: 6000 });
-                    var map = {};
-                    String(out || '').split(/\r?\n/).forEach(function (line) {
-                        var parts = line.trim().split(',');
-                        if (parts.length < 4) return;
-                        var name = parts[1];
-                        var ppid = parseInt(parts[2], 10);
-                        var pid = parseInt(parts[3], 10);
-                        if (pid > 0) map[pid] = { name: name, ppid: ppid };
-                    });
-                    var cur = process.pid;
-                    for (var i = 0; i < 16; i++) {
-                        var rec = map[cur];
-                        if (!rec) break;
-                        if (/^photoshop\.exe$/i.test(rec.name || '')) return cur;
-                        if (!rec.ppid || rec.ppid === cur) break;
-                        cur = rec.ppid;
-                    }
-                    var psPids = Object.keys(map).filter(function (k) { return /^photoshop\.exe$/i.test(map[k].name || ''); });
-                    if (psPids.length === 1) return parseInt(psPids[0], 10);
-                }
-            } catch (e) {}
-            try {
-                var cp2 = require('child_process');
-                var tl = cp2.execFileSync('tasklist.exe', ['/FI', 'IMAGENAME eq Photoshop.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true, timeout: 6000 });
-                var ids = [];
-                String(tl || '').split(/\r?\n/).forEach(function (line) {
-                    var m = line.match(/"Photoshop\.exe","(\d+)"/i);
-                    if (m && ids.indexOf(m[1]) === -1) ids.push(m[1]);
-                });
-                if (ids.length === 1) return parseInt(ids[0], 10);
-            } catch (e2) {}
-            return 0;
-        }
         function generateCode() {
             var code = '';
             try {
@@ -9515,57 +9477,58 @@
             try { dataDir = (window.PS && window.PS.dataDir) ? window.PS.dataDir() : ''; } catch (e) {}
             extensionDir = String(extensionDir || '').replace(/^\/+([A-Za-z]:)/, '$1');
             dataDir = String(dataDir || '').replace(/^\/+([A-Za-z]:)/, '$1');
-            var psPid = findPhotoshopPid();
-            var result = { errors: [], deferred: false, removedExtension: false, removedData: false };
+            var result = { errors: [], deferred: false, removedExtension: false, removedData: false, leftovers: [] };
+            // 先停止本面板所有写入，避免删除数据目录后被计时器/日志重新创建
+            if (window.__prefsDisable) window.__prefsDisable();
+            window.__diagDisabled = true;
+            try { localStorage.clear(); } catch (e3) {}
+            try { sessionStorage.clear(); } catch (e4) {}
             try {
                 if (!window.ComfyUninstaller || !window.ComfyUninstaller.create) throw new Error('卸载模块未加载');
                 var uninstaller = window.ComfyUninstaller.create();
-                // 不在 Photoshop 运行期间直接删文件：先登记清理任务，等 Photoshop 完全退出后再删除
+                // 直接由本进程删除插件目录/配置/可删除的临时文件；不启动 wmic、cmd、批处理或 taskkill，避免被杀毒软件误拦截
                 var r = uninstaller.removePluginFiles({
                     extensionDir: extensionDir,
-                    dataDir: dataDir,
-                    deferAll: true,
-                    waitPid: psPid,
-                    waitName: 'Photoshop.exe'
+                    dataDir: dataDir
                 });
                 if (r) result = r;
             } catch (e2) {
                 result.errors.push('卸载执行异常：' + (e2.message || e2));
             }
             var errors = result.errors || [];
-            if (!result.deferred) {
-                log('✗ 无法启动退出后清理任务', 'err');
-                showResult(false, '无法启动后台清理任务，插件尚未卸载，Photoshop 保持运行。', errors.slice(0, 6).join('\n') || (psPid ? '' : '未能识别当前 Photoshop 进程，请重试。'));
+            if (!result.validExtension || !result.removedExtension) {
+                log('✗ 卸载未完成：插件安装目录删除失败', 'err');
+                showResult(false, '无法删除插件安装目录，插件尚未卸载，Photoshop 保持运行。', errors.slice(0, 6).join('\n') || '请检查目录权限或关闭占用后重试。');
                 return;
             }
-            if (window.__prefsDisable) window.__prefsDisable();
-            window.__diagDisabled = true;
-            try { localStorage.clear(); } catch (e3) {}
-            try { sessionStorage.clear(); } catch (e4) {}
-            log('→ 已准备退出后清理，正在关闭 Photoshop');
+            if (result.validData && !result.removedData) {
+                warnings.push('部分配置或缓存文件被占用，将在 Photoshop 退出后由系统清理。');
+            }
+            log('→ 插件文件已清理，正在关闭 Photoshop');
             var quitRequested = false;
             var quitFailed = false;
             try {
-                var cpQuit = require('child_process');
-                if (psPid > 0 && typeof cpQuit.execFile === 'function') {
-                    // Photoshop ExtendScript 没有 app.quit()，用系统正常关闭请求（不带 /F）触发 Photoshop 的退出流程与保存提示
-                    cpQuit.execFile('taskkill.exe', ['/PID', String(psPid)], { windowsHide: true, timeout: 15000 }, function (err) {
-                        if (err) quitFailed = true;
+                if (window.PS && window.PS.evalScript) {
+                    // Photoshop 没有 app.quit()，使用原生 Action Manager 的 quit 命令，正常触发保存提示
+                    var quitJsx = '(function(){try{app.displayDialogs=DialogModes.ALL;executeAction(charIDToTypeID("quit"),undefined,DialogModes.ALL);return "OK";}catch(e){return "__quit_err__:"+e.message;}})()';
+                    window.PS.evalScript(quitJsx, function (res) {
+                        var s = String(res || '');
+                        if (s.indexOf('__quit_err__') === 0) quitFailed = true;
                     });
                     quitRequested = true;
                 }
             } catch (e5) { quitRequested = false; }
             if (!quitRequested) {
-                showResult(false, '已准备好清理任务，但无法自动关闭 Photoshop，请手动完全退出 Photoshop，退出后会自动删除插件文件。', warnings.join('\n'), '⚠️ 等待退出 Photoshop');
+                showResult(false, '插件文件已删除，但无法自动关闭 Photoshop，请手动退出 Photoshop。', warnings.join('\n'), '⚠️ 请手动退出 Photoshop');
                 return;
             }
             setTimeout(function () {
                 if (overlay.style.display === 'none') return;
                 if (quitFailed) {
-                    showResult(false, '已准备好清理任务，但无法自动关闭 Photoshop，请手动完全退出 Photoshop，退出后会自动删除插件文件。', warnings.join('\n'), '⚠️ 请手动退出 Photoshop');
+                    showResult(false, '插件文件已删除，但无法自动关闭 Photoshop，请手动退出 Photoshop。', warnings.join('\n'), '⚠️ 请手动退出 Photoshop');
                     return;
                 }
-                showResult(true, '已请求关闭 Photoshop。若弹出保存提示，请先保存并完全退出 Photoshop；完全退出后将自动删除插件文件。', warnings.join('\n'), '⏳ 正在卸载');
+                showResult(true, '插件文件已删除，已请求关闭 Photoshop。若弹出保存提示，请先处理未保存的文档。', warnings.join('\n'), '⏳ 正在关闭 Photoshop');
             }, 1800);
         }
 
