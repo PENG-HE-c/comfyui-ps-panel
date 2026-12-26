@@ -2439,13 +2439,18 @@
     // ---------- 实时绘画标签页 ----------
     // 实时联动按钮：自动捕获活动图层并生成
     var liveSyncTimer = null;
+    var liveSyncToken = 0; // 每次启动/停止轮次号，防止已停止或切走的异步回调继续触发生成
     var liveSyncKeepUnlocked = false; // 停止联动后任务尚未收尾时，保持按钮可点击以便随时重新启动
     var lastB64Hash = ''; // 上次图像的哈希（用于检测是否有变化）
+    function isLiveSyncActive(token) {
+        return !!liveSyncTimer && token === liveSyncToken && activeTabName() === 'livepaint';
+    }
     $('btnLivePaintSync').onclick = async function () {
         if (liveSyncTimer) {
             // 停止联动
             clearInterval(liveSyncTimer);
             liveSyncTimer = null;
+            liveSyncToken++;
             lastB64Hash = '';
             this.textContent = '🔴 启动实时联动';
             if (taskBusy) {
@@ -2469,15 +2474,19 @@
         this.textContent = '⏹️ 停止实时联动';
         log('→ 启动实时联动（每2秒自动取图生成）…', 'info');
 
+        var syncToken = ++liveSyncToken;
         liveSyncTimer = setInterval(async function () {
             try {
-                // 检查是否正在生成或仍有任务未收尾，避免重叠启动
+                // 检查轮次、当前标签页、是否正在生成，避免停止/切页后旧回调继续触发生成
+                if (!isLiveSyncActive(syncToken)) return;
                 if (taskBusy || state.promptId) return;
                 // 捕获活动图层
                 var tempPath = await psCmd('temp');
+                if (!isLiveSyncActive(syncToken)) return;
                 var stamp = Date.now();
                 var inFile = tempPath + '/live_sync_' + stamp + '.jpg';
                 await psCmd('capture', 'active_layer', inFile);
+                if (!isLiveSyncActive(syncToken)) return;
                 var b64 = window.PS.fsReadB64(inFile);
                 if (!b64) return;
                 // 检查图像是否有变化（比较哈希值）
@@ -2491,6 +2500,7 @@
                 var server = getServer();
                 var upName = 'live_sync_' + stamp + '.jpg';
                 var saved = await window.ComfyUI.uploadImage(server, b64, upName);
+                if (!isLiveSyncActive(syncToken)) return;
                 if (!saved) return;
                 // 更新工作流图片节点
                 if (state.ctx && state.ctx.api) {
@@ -2523,10 +2533,13 @@
                 // 触发生成
                 run('livepaint');
             } catch (e) {
+                // 旧轮次回调出错时静默退出，不影响当前标签页/新轮次
+                if (syncToken !== liveSyncToken) return;
                 // 生成失败，强制停止实时联动
                 log('✗ 生成失败，已停止实时联动: ' + (e.message || e), 'err');
                 clearInterval(liveSyncTimer);
                 liveSyncTimer = null;
+                liveSyncToken++;
                 lastB64Hash = '';
                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                 $('btnLivePaintSync').classList.remove('btn-danger');
@@ -4732,6 +4745,7 @@
                             if (liveSyncTimer) {
                                 clearInterval(liveSyncTimer);
                                 liveSyncTimer = null;
+                                liveSyncToken++;
                                 lastB64Hash = '';
                                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                                 $('btnLivePaintSync').classList.remove('btn-danger');
@@ -4941,6 +4955,7 @@
                 if (liveSyncTimer) {
                     clearInterval(liveSyncTimer);
                     liveSyncTimer = null;
+                    liveSyncToken++;
                     lastB64Hash = '';
                     $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                     $('btnLivePaintSync').classList.remove('btn-danger');
@@ -4972,8 +4987,8 @@
         // 实时联动进行中或刚停止待收尾时，实时联动按钮保持可点击；普通任务运行期间随面板锁定
         var liveBtn = $('btnLivePaintSync');
         if (liveBtn) {
-            if (liveSyncTimer || liveSyncKeepUnlocked) liveBtn.disabled = false;
-            else if (taskBusy) liveBtn.disabled = true;
+            // 每次按当前状态确定性设置，避免在 API/本地工作流任务结束后遗留禁用状态
+            liveBtn.disabled = !!taskBusy && !liveSyncTimer && !liveSyncKeepUnlocked;
         }
         refreshMergedTaskButton();
     }
@@ -5082,7 +5097,7 @@
     // ---------- 取消任务 ----------
     $('btnCancel').onclick = function () {
         // 优先取消 API 请求
-        if (state.apiAbortController) {
+        if (state.apiAbortController && activeTabName() === 'api') {
             state.apiAbortController.abort();
             log('→ 已取消 API 生成请求', 'info');
             setProgress(0);
@@ -5703,6 +5718,7 @@
             if (tab !== 'livepaint' && liveSyncTimer) {
                 clearInterval(liveSyncTimer);
                 liveSyncTimer = null;
+                liveSyncToken++;
                 lastB64Hash = '';
                 $('btnLivePaintSync').textContent = '🔴 启动实时联动';
                 $('btnLivePaintSync').classList.remove('btn-danger');
@@ -8138,9 +8154,10 @@
         };
 
         async function apiGenerate() {
+            state.apiAbortController = null;
             var id = $('apiPlatform').value;
             var p = apiPlatforms.find(function (x) { return x.id === id; });
-            if (!p) { log('✗ 请先选择平台', 'err'); setStatus('失败：未选择 API 平台'); return; }
+            if (!p) { log('✗ 请先选择平台', 'err'); setProgress(0); setStatus('失败：未选择 API 平台'); return; }
             // 保存当前表单到平台
             saveFormToPlatform(id);
 
@@ -8153,8 +8170,8 @@
             var height = parseInt($('apiHeight').value) || 1024;
             var count = parseInt($('apiCount').value) || 1;
 
-            if (!url || !apiKey) { log('✗ 请填写 API 地址和 Key', 'err'); setStatus('失败：未填写 API 地址或 Key'); return; }
-            if (!prompt) { log('✗ 请输入提示词', 'err'); setStatus('失败：未填写提示词'); return; }
+            if (!url || !apiKey) { log('✗ 请填写 API 地址和 Key', 'err'); setProgress(0); setStatus('失败：未填写 API 地址或 Key'); return; }
+            if (!prompt) { log('✗ 请输入提示词', 'err'); setProgress(0); setStatus('失败：未填写提示词'); return; }
 
             // 自动取图
             var autoCapture = $('apiAutoCapture') ? $('apiAutoCapture').value : 'active_layer';
@@ -8246,6 +8263,7 @@
                 } catch (e) {
                     // API 返回非 JSON 格式，显示原始响应
                     log('✗ API 返回非 JSON 格式（HTTP ' + resp.status + '）: ' + respText.substring(0, 200), 'err');
+                    setProgress(0);
                     setStatus('失败：API 返回异常');
                     return;
                 }
@@ -8265,6 +8283,7 @@
                         errMsg = '模型不存在或不支持';
                     }
                     log('✗ API 错误: ' + errMsg, 'err');
+                    setProgress(0);
                     setStatus('失败：' + briefFailureReason(errMsg, 'API 错误', { api: true }));
                     return;
                 }
@@ -8308,6 +8327,7 @@
                                 log('✓ 已置入 Photoshop（' + importMode + '）', 'ok');
                                 setProgress(100);
                                 setStatus('完成');
+                                state.apiAbortController = null;
                                 return;
                             }
                         }
