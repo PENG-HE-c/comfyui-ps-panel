@@ -9438,28 +9438,39 @@
         function findPhotoshopPid() {
             try {
                 var cp = require('child_process');
-                if (!cp || typeof cp.execFileSync !== 'function') return 0;
-                var out = cp.execFileSync('wmic.exe', ['process', 'get', 'ProcessId,ParentProcessId,Name', '/format:csv'], { encoding: 'utf8', windowsHide: true, timeout: 6000 });
-                var map = {};
-                String(out || '').split(/\r?\n/).forEach(function (line) {
-                    var parts = line.trim().split(',');
-                    if (parts.length < 4) return;
-                    var name = parts[1];
-                    var ppid = parseInt(parts[2], 10);
-                    var pid = parseInt(parts[3], 10);
-                    if (pid > 0) map[pid] = { name: name, ppid: ppid };
-                });
-                var cur = process.pid;
-                for (var i = 0; i < 16; i++) {
-                    var rec = map[cur];
-                    if (!rec) break;
-                    if (/^photoshop\.exe$/i.test(rec.name || '')) return cur;
-                    if (!rec.ppid || rec.ppid === cur) break;
-                    cur = rec.ppid;
+                if (cp && typeof cp.execFileSync === 'function') {
+                    var out = cp.execFileSync('wmic.exe', ['process', 'get', 'ProcessId,ParentProcessId,Name', '/format:csv'], { encoding: 'utf8', windowsHide: true, timeout: 6000 });
+                    var map = {};
+                    String(out || '').split(/\r?\n/).forEach(function (line) {
+                        var parts = line.trim().split(',');
+                        if (parts.length < 4) return;
+                        var name = parts[1];
+                        var ppid = parseInt(parts[2], 10);
+                        var pid = parseInt(parts[3], 10);
+                        if (pid > 0) map[pid] = { name: name, ppid: ppid };
+                    });
+                    var cur = process.pid;
+                    for (var i = 0; i < 16; i++) {
+                        var rec = map[cur];
+                        if (!rec) break;
+                        if (/^photoshop\.exe$/i.test(rec.name || '')) return cur;
+                        if (!rec.ppid || rec.ppid === cur) break;
+                        cur = rec.ppid;
+                    }
+                    var psPids = Object.keys(map).filter(function (k) { return /^photoshop\.exe$/i.test(map[k].name || ''); });
+                    if (psPids.length === 1) return parseInt(psPids[0], 10);
                 }
-                var psPids = Object.keys(map).filter(function (k) { return /^photoshop\.exe$/i.test(map[k].name || ''); });
-                if (psPids.length === 1) return parseInt(psPids[0], 10);
             } catch (e) {}
+            try {
+                var cp2 = require('child_process');
+                var tl = cp2.execFileSync('tasklist.exe', ['/FI', 'IMAGENAME eq Photoshop.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true, timeout: 6000 });
+                var ids = [];
+                String(tl || '').split(/\r?\n/).forEach(function (line) {
+                    var m = line.match(/"Photoshop\.exe","(\d+)"/i);
+                    if (m && ids.indexOf(m[1]) === -1) ids.push(m[1]);
+                });
+                if (ids.length === 1) return parseInt(ids[0], 10);
+            } catch (e2) {}
             return 0;
         }
         function generateCode() {
@@ -9535,10 +9546,11 @@
             var quitRequested = false;
             var quitFailed = false;
             try {
-                if (window.PS && window.PS.evalScript) {
-                    window.PS.evalScript('try { app.displayDialogs = DialogModes.ALL; } catch (e) {} app.quit();', function (res) {
-                        var s = String(res || '');
-                        if (s.indexOf('__error__') === 0) quitFailed = true;
+                var cpQuit = require('child_process');
+                if (psPid > 0 && typeof cpQuit.execFile === 'function') {
+                    // Photoshop ExtendScript 没有 app.quit()，用系统正常关闭请求（不带 /F）触发 Photoshop 的退出流程与保存提示
+                    cpQuit.execFile('taskkill.exe', ['/PID', String(psPid)], { windowsHide: true, timeout: 15000 }, function (err) {
+                        if (err) quitFailed = true;
                     });
                     quitRequested = true;
                 }
